@@ -11,6 +11,19 @@ public class MasterSettings
     public BackgroundMusicData BackgroundMusic { get; set; } = new();
     public DefaultSettings Defaults { get; set; } = new();
     public AutoSaveSettings AutoSave { get; set; } = new();
+    public StageSettings Stage { get; set; } = new();
+    public double UiScale { get; set; } = 1.0;
+    public int ActiveProfileId { get; set; } = 1;
+    public List<ProfileEntry> Profiles { get; set; } = new();
+}
+
+public class ProfileEntry
+{
+    public int Id { get; set; } = 1;
+    public string Name { get; set; } = "Profile 1";
+    public List<PlaylistItem> Tracks { get; set; } = new();
+    public List<StageMediaItem> StageMedia { get; set; } = new();
+    public string DefaultSlidePath { get; set; } = "";
 }
 
 public class WindowSettings

@@ -1,61 +1,73 @@
-# Sound Minimum
+# Sound Minimum v2.0.0
 
-Лёгкий портативный аудиоплеер (не требует установки / portable, no installation required).
-Подходит для повседневного прослушивания MP3/WAV, концертов и фоновой музыки.
-(For everyday MP3/WAV listening, live performances, and background music.)
+Лёгкий портативный мультимедиа и аудиоплеер для сцены, мероприятий и повседневного использования (не требует установки / portable, no installation required).
+Подходит для концертов, спектаклей, презентаций, конференций, видеотрансляций и фоновой музыки.
+(For live stage performances, conferences, video/slide projection, theatre, and background music.)
 
-<img width="596" height="411" alt="Снимок экрана 2026-07-07 222346" src="https://github.com/user-attachments/assets/5a3e884c-2f3a-4c47-a7ea-0b0cfce5f27e" />
+<img width="596" height="411" alt="Снимок экрана" src="https://github.com/user-attachments/assets/5a3e884c-2f3a-4c47-a7ea-0b0cfce5f27e" />
+
+---
+
+## Что нового в v2.0 (What's New in v2.0)
+
+- **4 независимых профиля (Profiles 1–4)**: переключение в 1 клик в шапке окна или горячими клавишами `Ctrl+1`..`Ctrl+4`. Переименование по `F2` или в настройках. У каждого профиля свои плейлисты, файлы сцены и заставка.
+- **Второй экран и Сцена (Stage Display)**: вывод фоновых картинок, роликов и презентаций PPTX / PDF на 2-й монитор/проектор поверх всех окон.
+- **Приоритет видео и аудио**: добавление видео со звуком прямо в левый плейлист (с бейджем `[VID]`) с приоритетом над фоновым экраном. Бесшовное переключение треков и видео без зависаний.
+- **Транспорт правой панели**: кнопки `[⏮]` (Назад), `[⏹]` (Стоп / возврат на стоковую заставку) и `[⏭]` (Вперед) для быстрого переключения фоновых медиа и слайдов.
+- **Автопродолжение (Auto-advance)**: автоматический переход к следующему треку в фоновой музыке и к следующему медиафайлу на втором экране.
+- **Поддержка всех кодеков (LibVLC Engine)**: воспроизведение любых форматов без сторонних кодек-паков (MKV, WebM, HEVC, AV1, MP4, AVI, MOV и др.).
+- **Множитель масштаба (UI Scale)**: масштабирование интерфейса от 80% до 200% с динамической адаптацией шрифтов и отступов.
+- **Ультракомпактная локализация**: лаконичные надписи на русском языке, исключающие наплывы текста.
+
+---
 
 ## Возможности (Features)
 
-- **Основные звуки + фон**: два независимых плейлиста. Во время паузы основных звуков автоматически играет фон. 4 режима поведения (main sounds + background music; background auto-plays during pause; 4 behaviour modes)
-- **Индивидуальные настройки трека**: громкость, плавность перехода (crossfade, 1-5 сек), зацикливание (loop) — для каждого трека отдельно (per-track volume, crossfade duration, loop)
-- **Multi-device вывод**: одновременно на несколько аудиоустройств (simultaneous output to multiple devices)
-- **Кроссфейд**: плавный переход между треками с настраиваемой длительностью (smooth crossfade, configurable 1-5 sec)
-- **Избранное**: быстрый доступ к любимым трекам (favorites for quick access)
-- **Master-громкость**: общая громкость поверх индивидуальной (master volume)
-- **Автовоспроизведение**: автоматический переход к следующему треку (auto-play next track)
-- **Drag-drop**: добавляйте файлы перетаскиванием в главное окно или в редактор фона (drag-drop files into main window or background editor)
-- **Кастомный тёмный UI**: полностью ручная отрисовка GDI+, без нативных контролов (custom dark GDI+ theme, no native controls)
-- **Локализация**: английский (по умолчанию) и русский; переключение заменой lang.json (English + Russian localization via lang.json)
-- **Портативность**: один .exe, ничего не устанавливает в систему (portable, single .exe, no system install)
-- **Проекты**: сохранение и загрузка очереди, резервные копии (save/load projects with backups)
-- **app.txt**: настройка заголовка и подписи окна без пересборки (customize window title/subtitle without rebuild)
-- **Горячие клавиши**: Space (play/pause), ← → (prev/next), Delete (удалить), Ctrl+↑/↓ (переместить), Enter (играть)
+- **Основные звуки + фон**: два независимых плейлиста. Во время паузы основных звуков автоматически играет фон. 4 режима поведения.
+- **Индивидуальные настройки трека**: громкость, плавность перехода (crossfade, 1-5 сек), зацикливание (loop) для каждого трека.
+- **Multi-device вывод**: вывод звука одновременно на несколько аудиоустройств.
+- **Кроссфейд**: плавный переход между треками с настраиваемой длительностью.
+- **Панель предпросмотра слайдов (F10)**: кнопка `[⊞ Слайды]` открывает удобную сетку миниатюр всех слайдов PPTX/PDF с переключением кликом в эфир.
+- **Плавные переходы**: все переключения между медиа и слайдами происходят через мягкий «dip-to-black» (затемнение до чёрного).
+- **Слайд по умолчанию (дефолтная заставка)**: автоматический вывод настроенной картинки при старте и по нажатию кнопки Стоп.
+- **Горячие клавиши**:
+  - `Space`: Воспроизведение / Пауза
+  - `←` / `→`: Предыдущий / Следующий трек
+  - `PageUp` / `PageDown`: Предыдущий / Следующий слайд
+  - `F2`: Переименование профилей и настройки
+  - `Ctrl+1`..`Ctrl+4`: Быстрое переключение профилей
+  - `F10`: Предпросмотр слайдов вкл/выкл
+  - `F11`: Экран 2 вкл/выкл
+  - `B`: Блэкаут (затемнение) экрана 2
+  - `Delete`: Удалить выбранный трек
+  - `+` / `-`: Регулировка Master-громкости
 
-## Установка (Installation)
+---
 
-### Self-contained (рекомендуется / recommended)
-- Скачайте `SoundMinimum_v.xxx-standalone.zip`
-- Распакуйте, запустите `SoundMinimum_v.xxx.exe`
-- Не требует установки .NET Runtime
+## Варианты загрузки (Downloads)
 
-### Framework-dependent
-- Скачайте `SoundMinimum_v.xxx.zip`
-- Требуется .NET 8 Runtime (на Windows 11 2024+ может быть предустановлен, иначе скачайте с dotnet.microsoft.com)
-- Распакуйте и запустите `SoundMinimum.exe`
+В релизе доступны 4 готовые сборки:
+1. `SoundMinimum-v2.0.0-win-x64-standalone-en.zip` — автономная сборка (не требует .NET), английский интерфейс.
+2. `SoundMinimum-v2.0.0-win-x64-standalone-ru.zip` — автономная сборка (не требует .NET), русский интерфейс по умолчанию.
+3. `SoundMinimum-v2.0.0-win-x64-portable-en.zip` — облегченная сборка (требует .NET 8 Runtime), английский интерфейс.
+4. `SoundMinimum-v2.0.0-win-x64-portable-ru.zip` — облегченная сборка (требует .NET 8 Runtime), русский интерфейс по умолчанию.
 
-### Локализация (Localization)
-По умолчанию английский интерфейс (English by default).
-Для переключения на русский (to switch to Russian):
-- Переименуйте `lang.ru.json` → `lang.json` (в папке с EXE)
-- Или замените содержимое `lang.json` на текст из `lang.ru.json`
+---
 
-## Сборка (Build)
+## Сборка из исходников (Building from Source)
 
 ```bash
 dotnet build -c Release
 ```
 
-## Сборка архивов (Build packages)
-
+Публикация автономной версии:
 ```bash
-dotnet publish -c Release -o publish
-dotnet publish -c Release -o publish-standalone -r win-x64 --self-contained true
+dotnet publish -c Release -r win-x64 --self-contained true
 ```
+
+---
 
 ## Лицензия (License)
 
-Sound Minimum License — бесплатно для некоммерческого использования (free for non-commercial use).
-Подробнее в файле [LICENSE](LICENSE).
-Репозиторий / Repository: [https://github.com/logego-dev/SoundMinimum](https://github.com/logego-dev/SoundMinimum)
+Sound Minimum License — бесплатно для некоммерческого использования (free for non-commercial use).  
+Репозиторий: [https://github.com/logego-dev/SoundMinimum](https://github.com/logego-dev/SoundMinimum)

@@ -30,12 +30,43 @@ public static class DarkTheme
     public static Font FontTitle = new Font("Segoe UI", 11f, FontStyle.Bold);
     public static Font FontMono = new Font("Consolas", 8.5f, FontStyle.Regular);
 
-    public const int RowHeight = 30;
-    public const int HeaderHeight = 28;
-    public const int TitleBarHeight = 38;
-    public const int ToolbarHeight = 34;
-    public const int TransportHeight = 46;
-    public const int FadeInactive = 16;
-    public const int ButtonRadius = 5;
-    public const int Padding = 10;
+    public static double Scale { get; private set; } = 1.0;
+
+    public static int RowHeight = 30;
+    public static int HeaderHeight = 28;
+    public static int TitleBarHeight = 38;
+    public static int ToolbarHeight = 34;
+    public static int TransportHeight = 46;
+    public static int FadeInactive = 16;
+    public static int ButtonRadius = 5;
+    public static int Padding = 10;
+
+    public static int S(int val) => (int)Math.Round(val * Scale);
+
+    public static void ApplyScale(double scale)
+    {
+        Scale = Math.Clamp(scale, 0.75, 2.5);
+
+        FontNormal?.Dispose();
+        FontBold?.Dispose();
+        FontSmall?.Dispose();
+        FontHeader?.Dispose();
+        FontTitle?.Dispose();
+        FontMono?.Dispose();
+
+        FontNormal = new Font("Segoe UI", (float)(9.5f * Scale), FontStyle.Regular);
+        FontBold = new Font("Segoe UI", (float)(9.5f * Scale), FontStyle.Bold);
+        FontSmall = new Font("Segoe UI", (float)(8f * Scale), FontStyle.Regular);
+        FontHeader = new Font("Segoe UI", (float)(9.5f * Scale), FontStyle.Bold);
+        FontTitle = new Font("Segoe UI", (float)(11f * Scale), FontStyle.Bold);
+        FontMono = new Font("Consolas", (float)(8.5f * Scale), FontStyle.Regular);
+
+        RowHeight = (int)Math.Round(30 * Scale);
+        HeaderHeight = (int)Math.Round(28 * Scale);
+        TitleBarHeight = (int)Math.Round(38 * Scale);
+        ToolbarHeight = (int)Math.Round(34 * Scale);
+        TransportHeight = (int)Math.Round(46 * Scale);
+        ButtonRadius = Math.Max(3, (int)Math.Round(5 * Scale));
+        Padding = Math.Max(6, (int)Math.Round(10 * Scale));
+    }
 }
