@@ -31,7 +31,7 @@ public partial class MainForm
 
         if (TransportRect.Contains(e.Location))
         {
-            var mvolR = GetMasterVolRect();
+            var (_, _, _, _, mvolR, _) = GetTransportControlRects();
             if (mvolR.Contains(e.Location))
             {
                 _dragVolume = true;
@@ -120,7 +120,8 @@ public partial class MainForm
 
         if (_dragVolume)
         {
-            UpdateMasterVolumeFromX(e.X, GetMasterVolRect());
+            var (_, _, _, _, mvolR, _) = GetTransportControlRects();
+            UpdateMasterVolumeFromX(e.X, mvolR);
             return;
         }
 
@@ -171,7 +172,10 @@ public partial class MainForm
                     Invalidate();
                 }
             }
+            return;
         }
+
+        UpdateHoverTooltip(e.Location);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -271,23 +275,13 @@ public partial class MainForm
 
         if (TitleRect.Contains(e.Location))
         {
-            var cx = ClientSize.Width - DarkTheme.S(10);
-            int btnW = DarkTheme.S(30);
-            int gap = DarkTheme.S(4);
-            int profStartX = DarkTheme.S(215);
-            int rightBtnsStart = cx - (btnW * 4 + gap * 3 + DarkTheme.S(10));
-            int profAreaW = rightBtnsStart - profStartX;
-            if (profAreaW > DarkTheme.S(180))
+            var tabs = GetProfileTabRects();
+            for (int i = 0; i < tabs.Length; i++)
             {
-                int tabW = Math.Clamp((profAreaW - DarkTheme.S(18)) / 4, DarkTheme.S(60), DarkTheme.S(125));
-                for (int i = 0; i < 4; i++)
+                if (tabs[i].Contains(e.Location))
                 {
-                    var tabR = new Rectangle(profStartX + i * (tabW + DarkTheme.S(6)), DarkTheme.S(6), tabW, TitleRect.Height - DarkTheme.S(12));
-                    if (tabR.Contains(e.Location))
-                    {
-                        OpenSettings();
-                        return;
-                    }
+                    OpenSettings();
+                    return;
                 }
             }
         }
@@ -318,37 +312,24 @@ public partial class MainForm
 
         if (TitleRect.Contains(e.Location))
         {
-            var cx = ClientSize.Width - DarkTheme.S(10);
-            int bh = TitleRect.Height - DarkTheme.S(12);
-            int by = DarkTheme.S(6);
-            int btnW = DarkTheme.S(30);
-            int gap = DarkTheme.S(4);
-
-            if (new Rectangle(cx - btnW, by, btnW, bh).Contains(e.Location)) { Close(); return; }
-            if (new Rectangle(cx - (btnW * 2 + gap), by, btnW, bh).Contains(e.Location))
+            var (setR, minR, maxR, closeR, _) = GetTitleButtonRects();
+            if (closeR.Contains(e.Location)) { Close(); return; }
+            if (maxR.Contains(e.Location))
             {
                 WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
                 Invalidate();
                 return;
             }
-            if (new Rectangle(cx - (btnW * 3 + gap * 2), by, btnW, bh).Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
-            if (new Rectangle(cx - (btnW * 4 + gap * 3), by, btnW, bh).Contains(e.Location)) { OpenSettings(); return; }
+            if (minR.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
+            if (setR.Contains(e.Location)) { OpenSettings(); return; }
 
-            EnsureProfiles();
-            int profStartX = DarkTheme.S(215);
-            int rightBtnsStart = cx - (btnW * 4 + gap * 3 + DarkTheme.S(10));
-            int profAreaW = rightBtnsStart - profStartX;
-            if (profAreaW > DarkTheme.S(180))
+            var tabs = GetProfileTabRects();
+            for (int i = 0; i < tabs.Length; i++)
             {
-                int tabW = Math.Clamp((profAreaW - DarkTheme.S(18)) / 4, DarkTheme.S(60), DarkTheme.S(125));
-                for (int i = 0; i < 4; i++)
+                if (tabs[i].Contains(e.Location))
                 {
-                    var tabR = new Rectangle(profStartX + i * (tabW + DarkTheme.S(6)), by, tabW, bh);
-                    if (tabR.Contains(e.Location))
-                    {
-                        SwitchProfile(i + 1);
-                        return;
-                    }
+                    SwitchProfile(i + 1);
+                    return;
                 }
             }
             return;
@@ -404,19 +385,12 @@ public partial class MainForm
 
         if (TransportRect.Contains(e.Location))
         {
-            int bx = TransportRect.X + DarkTheme.S(10);
-            int bw = DarkTheme.S(32);
-            int bh = TransportRect.Height - DarkTheme.S(12);
-            int by = TransportRect.Y + DarkTheme.S(6);
-            int gap = DarkTheme.S(4);
+            var (rPrev, rPlay, rStop, rNext, _, autoR) = GetTransportControlRects();
+            if (rPrev.Contains(e.Location)) { PlayPrev(); return; }
+            if (rPlay.Contains(e.Location)) { TogglePlayPause(); return; }
+            if (rStop.Contains(e.Location)) { StopAll(); return; }
+            if (rNext.Contains(e.Location)) { PlayNext(); return; }
 
-            if (new Rectangle(bx, by, bw, bh).Contains(e.Location)) { PlayPrev(); return; } bx += bw + gap;
-            if (new Rectangle(bx, by, bw, bh).Contains(e.Location)) { TogglePlayPause(); return; } bx += bw + gap;
-            if (new Rectangle(bx, by, bw, bh).Contains(e.Location)) { StopAll(); return; } bx += bw + gap;
-            if (new Rectangle(bx, by, bw, bh).Contains(e.Location)) { PlayNext(); return; }
-
-            int rx = TransportRect.Right - DarkTheme.S(10);
-            var autoR = new Rectangle(rx - DarkTheme.S(64), TransportRect.Y + DarkTheme.S(11), DarkTheme.S(64), DarkTheme.S(22));
             if (autoR.Contains(e.Location))
             {
                 _project.Current.AutoPlay = !_project.Current.AutoPlay;
@@ -430,12 +404,8 @@ public partial class MainForm
 
         if (BgRect.Contains(e.Location))
         {
-            var r = BgRect;
-            var br = r.Right - DarkTheme.S(8);
-            var btnY = r.Y + DarkTheme.S(5);
-            int btnH = DarkTheme.S(22);
-
-            if (new Rectangle(br - DarkTheme.S(60), btnY, DarkTheme.S(60), btnH).Contains(e.Location))
+            var (editR, playR, nextR, prevR, volPlusR, _, volMinusR, _) = GetBgControlRects();
+            if (editR.Contains(e.Location))
             {
                 using var editor = new PlaylistEditorForm(_master, _cache);
                 editor.ShowDialog(this);
@@ -445,14 +415,14 @@ public partial class MainForm
                 Invalidate();
                 return;
             }
-            if (new Rectangle(br - DarkTheme.S(92), btnY, DarkTheme.S(28), btnH).Contains(e.Location))
+            if (playR.Contains(e.Location))
             {
                 if (_bgAudio.IsPlaying) _bgAudio.Pause(); else _bgAudio.Play();
                 return;
             }
-            if (new Rectangle(br - DarkTheme.S(118), btnY, DarkTheme.S(22), btnH).Contains(e.Location)) { _bgAudio.Next(); return; }
-            if (new Rectangle(br - DarkTheme.S(144), btnY, DarkTheme.S(22), btnH).Contains(e.Location)) { _bgAudio.Previous(); return; }
-            if (new Rectangle(br - DarkTheme.S(168), btnY, DarkTheme.S(20), btnH).Contains(e.Location))
+            if (nextR.Contains(e.Location)) { _bgAudio.Next(); return; }
+            if (prevR.Contains(e.Location)) { _bgAudio.Previous(); return; }
+            if (volPlusR.Contains(e.Location))
             {
                 _bgAudio.Volume = Math.Min(1, _bgAudio.Volume + 0.05);
                 _master.Settings.BackgroundMusic.Volume = _bgAudio.Volume;
@@ -460,7 +430,7 @@ public partial class MainForm
                 Invalidate();
                 return;
             }
-            if (new Rectangle(br - DarkTheme.S(230), btnY, DarkTheme.S(20), btnH).Contains(e.Location))
+            if (volMinusR.Contains(e.Location))
             {
                 _bgAudio.Volume = Math.Max(0, _bgAudio.Volume - 0.05);
                 _master.Settings.BackgroundMusic.Volume = _bgAudio.Volume;
@@ -530,21 +500,6 @@ public partial class MainForm
         }
     }
 
-    private Rectangle GetRightListContentRect()
-    {
-        var r = RightRect;
-        var topY = r.Y + DarkTheme.S(8);
-        int btnH = DarkTheme.S(28);
-        int previewY = topY + btnH + DarkTheme.S(8);
-        int previewW = Math.Min(r.Width - DarkTheme.S(16), DarkTheme.S(240));
-        int previewH = Math.Max(DarkTheme.S(78), (int)(previewW * 9.0 / 16.0));
-        var actY = previewY + previewH + DarkTheme.S(8);
-        int actH = DarkTheme.S(26);
-        var statY = r.Bottom - DarkTheme.S(28);
-        var contentTop = actY + actH + DarkTheme.S(6);
-        return new Rectangle(r.X + DarkTheme.S(8), contentTop, r.Width - DarkTheme.S(16), Math.Max(40, statY - contentTop - DarkTheme.S(6)));
-    }
-
     private int GetStageRowAt(int y, Rectangle contentRect)
     {
         int rowH = DarkTheme.S(38) + 4;
@@ -553,12 +508,7 @@ public partial class MainForm
 
     private void HandleRightPanelClick(Point p)
     {
-        var r = RightRect;
-        var topY = r.Y + DarkTheme.S(8);
-        int btnW = Math.Max(DarkTheme.S(65), (r.Width - DarkTheme.S(28)) / 3);
-        int btnH = DarkTheme.S(28);
-
-        var btnScreenRect = new Rectangle(r.X + DarkTheme.S(8), topY, btnW, btnH);
+        var (btnScreenRect, btnBlackRect, btnPreviewRect) = GetRightTopButtonRects();
         if (btnScreenRect.Contains(p))
         {
             _stageDisplay.SetScreenActive(!_master.Settings.Stage.ScreenEnabled);
@@ -566,7 +516,6 @@ public partial class MainForm
             return;
         }
 
-        var btnBlackRect = new Rectangle(btnScreenRect.Right + DarkTheme.S(6), topY, btnW, btnH);
         if (btnBlackRect.Contains(p))
         {
             _stageDisplay.SetBlackout(!_stageDisplay.IsBlackout);
@@ -574,21 +523,13 @@ public partial class MainForm
             return;
         }
 
-        var btnPreviewRect = new Rectangle(btnBlackRect.Right + DarkTheme.S(6), topY, r.Right - DarkTheme.S(8) - btnBlackRect.Right - DarkTheme.S(6), btnH);
         if (btnPreviewRect.Contains(p))
         {
             ToggleSlidePreview();
             return;
         }
 
-        int previewY = topY + btnH + DarkTheme.S(8);
-        int previewW = Math.Min(r.Width - DarkTheme.S(16), DarkTheme.S(240));
-        int previewH = Math.Max(DarkTheme.S(78), (int)(previewW * 9.0 / 16.0));
-        var actY = previewY + previewH + DarkTheme.S(8);
-        int actH = DarkTheme.S(26);
-
-        int defW = Math.Min(DarkTheme.S(86), Math.Max(DarkTheme.S(54), r.Width - DarkTheme.S(280)));
-        var btnDefRect = new Rectangle(r.X + DarkTheme.S(8), actY, defW, actH);
+        var (btnDefRect, btnAddR, btnClrR, btnPrevMedia, btnStopMedia, btnNextMedia) = GetRightActionButtonRects();
         if (btnDefRect.Contains(p))
         {
             using var ofd = new OpenFileDialog
@@ -608,7 +549,6 @@ public partial class MainForm
             return;
         }
 
-        var btnAddR = new Rectangle(btnDefRect.Right + DarkTheme.S(4), actY, DarkTheme.S(72), actH);
         if (btnAddR.Contains(p))
         {
             using var ofd = new OpenFileDialog
@@ -622,7 +562,6 @@ public partial class MainForm
             return;
         }
 
-        var btnClrR = new Rectangle(btnAddR.Right + DarkTheme.S(4), actY, DarkTheme.S(68), actH);
         if (btnClrR.Contains(p))
         {
             _master.Settings.Stage.MediaItems.Clear();
@@ -633,13 +572,8 @@ public partial class MainForm
             return;
         }
 
-        var btnPrevMedia = new Rectangle(btnClrR.Right + DarkTheme.S(6), actY, DarkTheme.S(28), actH);
         if (btnPrevMedia.Contains(p)) { ActivatePrevMediaItem(); return; }
-
-        var btnStopMedia = new Rectangle(btnPrevMedia.Right + DarkTheme.S(4), actY, DarkTheme.S(30), actH);
         if (btnStopMedia.Contains(p)) { StopStageMedia(); return; }
-
-        var btnNextMedia = new Rectangle(btnStopMedia.Right + DarkTheme.S(4), actY, DarkTheme.S(28), actH);
         if (btnNextMedia.Contains(p)) { ActivateNextMediaItem(); return; }
 
         var contentRect = GetRightListContentRect();
@@ -956,19 +890,15 @@ public partial class MainForm
             var p = PointToClient(new Point(px, py));
             if (TitleRect.Contains(p))
             {
-                var cx = ClientSize.Width - DarkTheme.S(10);
-                int btnW = DarkTheme.S(30);
-                int gap = DarkTheme.S(4);
-                int rightBtnsStart = cx - (btnW * 4 + gap * 3 + DarkTheme.S(10));
-                if (p.X >= rightBtnsStart)
+                var (_, _, _, _, rightStart) = GetTitleButtonRects();
+                if (p.X >= rightStart)
                 {
                     m.Result = (IntPtr)HTCLIENT;
                     return;
                 }
 
-                int profStartX = DarkTheme.S(215);
-                int profAreaW = rightBtnsStart - profStartX;
-                if (profAreaW > DarkTheme.S(180) && p.X >= profStartX && p.X <= rightBtnsStart)
+                var tabs = GetProfileTabRects();
+                if (tabs.Length > 0 && p.X >= tabs[0].Left && p.X <= tabs[^1].Right)
                 {
                     m.Result = (IntPtr)HTCLIENT;
                     return;

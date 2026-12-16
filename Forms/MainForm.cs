@@ -178,9 +178,15 @@ public partial class MainForm : Form
 
         Paint += OnMainPaint;
         MouseWheel += OnMouseWheel;
+        MouseLeave += (_, _) => ClearHoverTooltip();
         KeyDown += OnHotkey;
         Resize += (_, _) => { CloseVolumePopup(); Invalidate(); };
         FormClosing += OnClosing;
+
+        _toolTip.InitialDelay = 400;
+        _toolTip.ReshowDelay = 150;
+        _toolTip.AutoPopDelay = 9000;
+        _toolTip.ShowAlways = true;
     }
 
     private void SetupEvents()
@@ -525,7 +531,8 @@ public partial class MainForm : Form
             isFav,
             track.TrimStartSeconds,
             track.TrimEndSeconds,
-            showAudioOptions: !track.IsVideo);
+            showAudioOptions: !track.IsVideo,
+            showTooltips: _master.Settings.ShowTooltips);
 
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {

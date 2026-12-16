@@ -53,7 +53,8 @@ public class TrackSettingsForm : Form
         bool isFavorite,
         double trimStart,
         double? trimEnd,
-        bool showAudioOptions = true)
+        bool showAudioOptions = true,
+        bool showTooltips = true)
     {
         _filePath = filePath;
         _isVideo = isVideo;
@@ -430,6 +431,16 @@ public class TrackSettingsForm : Form
 
         UpdateTrimTextBoxes();
         FormClosing += (_, _) => StopPreview();
+
+        if (showTooltips)
+        {
+            var tip = new ToolTip { InitialDelay = 400, AutoPopDelay = 8000, ShowAlways = true };
+            tip.SetToolTip(_volSlider, Loc.GetTooltip("Tip_TrackVol", Math.Round(VolumeValue * 100)));
+            tip.SetToolTip(_trimBar, Loc.GetTooltip("Tip_TrackTrim"));
+            tip.SetToolTip(_loopCheck, Loc.GetTooltip("Tip_TrackLoop"));
+            tip.SetToolTip(_crossfadeCheck, Loc.GetTooltip("Tip_TrackXfd"));
+            tip.SetToolTip(_favCheck, Loc.GetTooltip("Tip_TrackFav"));
+        }
     }
 
     private void UpdateTrimTextBoxes()

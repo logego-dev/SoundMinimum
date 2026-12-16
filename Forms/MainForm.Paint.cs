@@ -32,24 +32,18 @@ public partial class MainForm
         using var bg = new SolidBrush(DarkTheme.BgTitleBar);
         g.FillRectangle(bg, TitleRect);
 
-        using var accent = new SolidBrush(DarkTheme.FgAccent);
+        var (setR, minR, maxR, closeR, _) = GetTitleButtonRects();
+        var tabs = GetProfileTabRects();
         int titleX = DarkTheme.S(12);
-        g.DrawString(_appTitle, DarkTheme.FontTitle, accent, titleX, DarkTheme.S(8));
-        int titleMeasured = (int)Math.Ceiling(g.MeasureString(_appTitle, DarkTheme.FontTitle).Width);
+        int maxTitleW = tabs.Length > 0 ? tabs[0].Left - titleX - DarkTheme.S(10) : setR.Left - titleX - DarkTheme.S(10);
 
-        var cx = ClientSize.Width - DarkTheme.S(10);
-        int bh = TitleRect.Height - DarkTheme.S(12);
-        int by = DarkTheme.S(6);
-        int btnW = DarkTheme.S(30);
-        int gap = DarkTheme.S(4);
+        using var accent = new SolidBrush(DarkTheme.FgAccent);
+        using var sfTitle = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+        g.DrawString(_appTitle, DarkTheme.FontTitle, accent, new RectangleF(titleX, 0, Math.Max(60, maxTitleW), TitleRect.Height), sfTitle);
 
         EnsureProfiles();
-        int profStartX = Math.Max(DarkTheme.S(215), titleX + titleMeasured + DarkTheme.S(14));
-        int rightBtnsStart = cx - (btnW * 4 + gap * 3 + DarkTheme.S(10));
-        int profAreaW = rightBtnsStart - profStartX;
-        if (profAreaW > DarkTheme.S(180))
+        if (tabs.Length == 4)
         {
-            int tabW = Math.Clamp((profAreaW - DarkTheme.S(18)) / 4, DarkTheme.S(60), DarkTheme.S(125));
             using var activeBg = new SolidBrush(Color.FromArgb(32, 90, 55));
             using var activePen = new Pen(Color.FromArgb(60, 205, 115), 1.5f);
             using var normalBg = new SolidBrush(DarkTheme.BgInput);
@@ -61,7 +55,7 @@ public partial class MainForm
             for (int i = 0; i < 4; i++)
             {
                 var p = _master.Settings.Profiles[i];
-                var tabR = new Rectangle(profStartX + i * (tabW + DarkTheme.S(6)), by, tabW, bh);
+                var tabR = tabs[i];
                 bool isActive = p.Id == _master.Settings.ActiveProfileId;
                 bool isHover = tabR.Contains(_hoverPos);
 
@@ -80,11 +74,11 @@ public partial class MainForm
             }
         }
 
-        DrawTitleBtn(g, new Rectangle(cx - btnW, by, btnW, bh), "✕", DarkTheme.FgRed);
+        DrawTitleBtn(g, closeR, "✕", DarkTheme.FgRed);
         string maxSymbol = WindowState == FormWindowState.Maximized ? "❐" : "□";
-        DrawTitleBtn(g, new Rectangle(cx - (btnW * 2 + gap), by, btnW, bh), maxSymbol, DarkTheme.FgDim);
-        DrawTitleBtn(g, new Rectangle(cx - (btnW * 3 + gap * 2), by, btnW, bh), "─", DarkTheme.FgDim);
-        DrawTitleBtn(g, new Rectangle(cx - (btnW * 4 + gap * 3), by, btnW, bh), "⚙", DarkTheme.FgAccent);
+        DrawTitleBtn(g, maxR, maxSymbol, DarkTheme.FgDim);
+        DrawTitleBtn(g, minR, "─", DarkTheme.FgDim);
+        DrawTitleBtn(g, setR, "⚙", DarkTheme.FgAccent);
     }
 
     private void DrawTitleBtn(Graphics g, Rectangle r, string text, Color fg)
@@ -171,7 +165,7 @@ public partial class MainForm
         int by = ToolbarRect.Y + DarkTheme.S(4);
         int gap = DarkTheme.S(4);
         int avail = ToolbarRect.Width - DarkTheme.S(48);
-        int[] baseW = { 62, 64, 28, 28, 72, 70, 82 };
+        int[] baseW = { 60, 56, 26, 26, 62, 68, 88 };
         int sumBase = baseW.Sum() + gap * (baseW.Length - 1);
         double ratio = sumBase > avail && avail > 120 ? (double)avail / sumBase : 1.0;
         var rects = new Rectangle[baseW.Length];
@@ -462,48 +456,29 @@ public partial class MainForm
         }
     }
 
-    private Rectangle GetMasterVolRect()
-    {
-        var rect = TransportRect;
-        int rx = rect.Right - DarkTheme.S(10);
-        int autoW = DarkTheme.S(64);
-        int mvolW = Math.Min(DarkTheme.S(115), Math.Max(DarkTheme.S(60), rect.Width - DarkTheme.S(360)));
-        int mvolX = rx - autoW - DarkTheme.S(10) - mvolW;
-        return new Rectangle(mvolX, rect.Y + DarkTheme.S(13), mvolW, DarkTheme.S(18));
-    }
-
     private void DrawTransport(Graphics g)
     {
         var rect = TransportRect;
         using var bg = new SolidBrush(DarkTheme.BgPanel);
         g.FillRoundedRect(bg, rect, DarkTheme.ButtonRadius);
 
-        int bx = rect.X + DarkTheme.S(10);
-        int bw = DarkTheme.S(32);
-        int bh = rect.Height - DarkTheme.S(12);
-        int by = rect.Y + DarkTheme.S(6);
-        int gap = DarkTheme.S(4);
+        var (rPrev, rPlay, rStop, rNext, mvolR, autoR) = GetTransportControlRects();
 
-        DrawTpBtn(g, new Rectangle(bx, by, bw, bh), "⏮"); bx += bw + gap;
-
+        DrawTpBtn(g, rPrev, "⏮");
         bool isPlaying = (_playingIndex >= 0 && _playingIndex < _playlist.Count && _playlist.Tracks[_playingIndex].IsVideo)
             ? _stageDisplay.IsPriorityVideoPlaying
             : (_audio.State == PlayerState.Playing);
-
-        DrawTpBtn(g, new Rectangle(bx, by, bw, bh), isPlaying ? "⏸" : "▶"); bx += bw + gap;
-        DrawTpBtn(g, new Rectangle(bx, by, bw, bh), "⏹"); bx += bw + gap;
-        DrawTpBtn(g, new Rectangle(bx, by, bw, bh), "⏭"); bx += bw + DarkTheme.S(8);
+        DrawTpBtn(g, rPlay, isPlaying ? "⏸" : "▶");
+        DrawTpBtn(g, rStop, "⏹");
+        DrawTpBtn(g, rNext, "⏭");
 
         using var dim = new SolidBrush(DarkTheme.FgDim);
         using var accent = new SolidBrush(DarkTheme.FgAccent);
         using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
-        int rx = rect.Right - DarkTheme.S(10);
-        var autoR = new Rectangle(rx - DarkTheme.S(64), rect.Y + DarkTheme.S(11), DarkTheme.S(64), DarkTheme.S(22));
         var autoT = (_project.Current.AutoPlay ? "✓ " : "☐ ") + Loc.Get("Transport_Auto");
         g.DrawString(autoT, DarkTheme.FontSmall, _project.Current.AutoPlay ? accent : dim, autoR, sfCenter);
 
-        var mvolR = GetMasterVolRect();
         using var vBg = new SolidBrush(DarkTheme.BgInput);
         g.FillRoundedRect(vBg, mvolR, 4);
         using var vFill = new SolidBrush(DarkTheme.FgAccent);
@@ -523,8 +498,8 @@ public partial class MainForm
                 _ => Loc.Get("Transport_Stopped")
             };
 
-        int statusLeft = bx + 4;
-        int statusRight = mvolR.Left - DarkTheme.S(56);
+        int statusLeft = rNext.Right + DarkTheme.S(8);
+        int statusRight = mvolR.Left - DarkTheme.S(52);
         int statusW = Math.Max(20, statusRight - statusLeft);
         if (statusW > 30)
         {
@@ -551,25 +526,22 @@ public partial class MainForm
         using var bg = new SolidBrush(DarkTheme.BgPanel);
         g.FillRoundedRect(bg, rect, DarkTheme.ButtonRadius);
 
-        var br = rect.Right - DarkTheme.S(8);
-        var btnY = rect.Y + DarkTheme.S(5);
-        int btnH = DarkTheme.S(22);
+        var (editR, playR, nextR, prevR, volPlusR, volTextR, volMinusR, progR) = GetBgControlRects();
 
-        DrawTpBtn(g, new Rectangle(br - DarkTheme.S(60), btnY, DarkTheme.S(60), btnH), Loc.Get("BgMusic_Edit"));
-        DrawTpBtn(g, new Rectangle(br - DarkTheme.S(92), btnY, DarkTheme.S(28), btnH), _bgAudio.IsPlaying ? "⏸" : "▶");
-        DrawTpBtn(g, new Rectangle(br - DarkTheme.S(118), btnY, DarkTheme.S(22), btnH), "⏭");
-        DrawTpBtn(g, new Rectangle(br - DarkTheme.S(144), btnY, DarkTheme.S(22), btnH), "⏮");
-        DrawTpBtn(g, new Rectangle(br - DarkTheme.S(168), btnY, DarkTheme.S(20), btnH), "+");
+        DrawTpBtn(g, editR, Loc.Get("BgMusic_Edit"));
+        DrawTpBtn(g, playR, _bgAudio.IsPlaying ? "⏸" : "▶");
+        DrawTpBtn(g, nextR, "⏭");
+        DrawTpBtn(g, prevR, "⏮");
+        DrawTpBtn(g, volPlusR, "+");
         using var txtBrush = new SolidBrush(DarkTheme.FgText);
-        g.DrawString($"{(int)Math.Round(_bgAudio.Volume * 100)}%", DarkTheme.FontSmall, txtBrush, br - DarkTheme.S(206), btnY + 3);
-        DrawTpBtn(g, new Rectangle(br - DarkTheme.S(230), btnY, DarkTheme.S(20), btnH), "−");
+        using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString($"{(int)Math.Round(_bgAudio.Volume * 100)}%", DarkTheme.FontSmall, txtBrush, volTextR, sfCenter);
+        DrawTpBtn(g, volMinusR, "−");
 
         using var accent = new SolidBrush(DarkTheme.FgAccent);
         using var dim = new SolidBrush(DarkTheme.FgDim);
-        g.DrawString(Loc.Get("BgMusic_Header"), DarkTheme.FontBold, accent, rect.X + DarkTheme.S(10), btnY + 2);
+        g.DrawString(Loc.Get("BgMusic_Header"), DarkTheme.FontBold, accent, new RectangleF(rect.X + DarkTheme.S(10), rect.Y + DarkTheme.S(6), Math.Max(40, volMinusR.Left - rect.X - DarkTheme.S(14)), DarkTheme.S(20)));
 
-        var pw = Math.Max(40, rect.Width - DarkTheme.S(165));
-        var progR = new Rectangle(rect.X + DarkTheme.S(12), rect.Y + DarkTheme.S(34), pw, DarkTheme.S(8));
         using var progBg = new SolidBrush(DarkTheme.BgInput);
         g.FillRoundedRect(progBg, progR, 4);
 
@@ -615,16 +587,11 @@ public partial class MainForm
         using var bg = new SolidBrush(DarkTheme.BgPanel);
         g.FillRoundedRect(bg, r, DarkTheme.ButtonRadius);
 
-        var topY = r.Y + DarkTheme.S(8);
-        using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using var sfLeft = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-
-        int btnW = Math.Max(DarkTheme.S(65), (r.Width - DarkTheme.S(28)) / 3);
-        int btnH = DarkTheme.S(28);
+        using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
 
         // Row 1: Screen 2 Toggle + Blackout + Slide Preview
+        var (btnScreenRect, btnBlackRect, btnPreviewRect) = GetRightTopButtonRects();
         var isScreenOn = _master.Settings.Stage.ScreenEnabled;
-        var btnScreenRect = new Rectangle(r.X + DarkTheme.S(8), topY, btnW, btnH);
         using var screenBg = new SolidBrush(isScreenOn ? Color.FromArgb(35, 140, 75) : Color.FromArgb(48, 50, 58));
         g.FillRoundedRect(screenBg, btnScreenRect, 4);
         using var screenPen = new Pen(isScreenOn ? Color.FromArgb(60, 200, 110) : DarkTheme.BorderColor);
@@ -633,7 +600,6 @@ public partial class MainForm
         g.DrawString(isScreenOn ? Loc.Get("Stage_ScreenOn") : Loc.Get("Stage_ScreenOff"), DarkTheme.FontBold, screenTextBrush, btnScreenRect, sfCenter);
 
         var isBlack = _stageDisplay.IsBlackout;
-        var btnBlackRect = new Rectangle(btnScreenRect.Right + DarkTheme.S(6), topY, btnW, btnH);
         using var blackBg = new SolidBrush(isBlack ? Color.FromArgb(170, 45, 45) : Color.FromArgb(48, 50, 58));
         g.FillRoundedRect(blackBg, btnBlackRect, 4);
         using var blackPen = new Pen(isBlack ? Color.FromArgb(240, 80, 80) : DarkTheme.BorderColor);
@@ -641,7 +607,6 @@ public partial class MainForm
         using var blackTextBrush = new SolidBrush(isBlack ? Color.White : DarkTheme.FgText);
         g.DrawString(isBlack ? Loc.Get("Stage_BlackoutOnAir") : Loc.Get("Stage_Blackout"), DarkTheme.FontSmall, blackTextBrush, btnBlackRect, sfCenter);
 
-        var btnPreviewRect = new Rectangle(btnBlackRect.Right + DarkTheme.S(6), topY, r.Right - DarkTheme.S(8) - btnBlackRect.Right - DarkTheme.S(6), btnH);
         using var prevBg = new SolidBrush(_slidePreviewExpanded ? Color.FromArgb(35, 95, 155) : DarkTheme.BgInput);
         g.FillRoundedRect(prevBg, btnPreviewRect, 4);
         using var prevPen = new Pen(_slidePreviewExpanded ? Color.FromArgb(70, 160, 245) : DarkTheme.BorderColor);
@@ -650,30 +615,17 @@ public partial class MainForm
         g.DrawString(_slidePreviewExpanded ? Loc.Get("Stage_SlidePreviewHide") : Loc.Get("Stage_SlidePreview"), DarkTheme.FontSmall, prevTextBrush, btnPreviewRect, sfCenter);
 
         // Live Stage Mini-Preview (16:9)
-        int previewY = topY + btnH + DarkTheme.S(8);
-        int previewW = Math.Min(r.Width - DarkTheme.S(16), DarkTheme.S(240));
-        int previewH = Math.Max(DarkTheme.S(78), (int)(previewW * 9.0 / 16.0));
-        var miniPreviewR = new Rectangle(r.X + (r.Width - previewW) / 2, previewY, previewW, previewH);
+        var miniPreviewR = GetRightMiniPreviewRect();
         DrawStageMiniPreview(g, miniPreviewR);
 
         // Row 2: Action buttons
-        var actY = miniPreviewR.Bottom + DarkTheme.S(8);
-        int actH = DarkTheme.S(26);
+        var (btnDefRect, btnAddR, btnClrR, btnPrevMedia, btnStopMedia, btnNextMedia) = GetRightActionButtonRects();
         var hasDefault = !string.IsNullOrEmpty(_master.Settings.Stage.DefaultSlidePath) && File.Exists(_cache.ResolvePath(_master.Settings.Stage.DefaultSlidePath));
-        int defW = Math.Min(DarkTheme.S(86), Math.Max(DarkTheme.S(54), r.Width - DarkTheme.S(280)));
-        var btnDefRect = new Rectangle(r.X + DarkTheme.S(8), actY, defW, actH);
         DrawTbBtn(g, btnDefRect, hasDefault ? Loc.Get("Stage_DefaultSlide") : Loc.Get("Stage_DefaultSlideEmpty"), hasDefault);
-
-        var btnAddR = new Rectangle(btnDefRect.Right + DarkTheme.S(4), actY, DarkTheme.S(72), actH);
         DrawTbBtn(g, btnAddR, Loc.Get("Stage_AddMedia"));
-
-        var btnClrR = new Rectangle(btnAddR.Right + DarkTheme.S(4), actY, DarkTheme.S(68), actH);
         DrawTbBtn(g, btnClrR, Loc.Get("Stage_ClearMedia"));
-
-        var btnPrevMedia = new Rectangle(btnClrR.Right + DarkTheme.S(6), actY, DarkTheme.S(28), actH);
         DrawTbBtn(g, btnPrevMedia, "⏮");
 
-        var btnStopMedia = new Rectangle(btnPrevMedia.Right + DarkTheme.S(4), actY, DarkTheme.S(30), actH);
         using var stopBg = new SolidBrush(Color.FromArgb(60, 25, 25));
         g.FillRoundedRect(stopBg, btnStopMedia, 4);
         using var stopPen = new Pen(Color.FromArgb(200, 60, 60));
@@ -681,13 +633,11 @@ public partial class MainForm
         using var stopFg = new SolidBrush(Color.FromArgb(255, 95, 95));
         g.DrawString("⏹", DarkTheme.FontSmall, stopFg, btnStopMedia, sfCenter);
 
-        var btnNextMedia = new Rectangle(btnStopMedia.Right + DarkTheme.S(4), actY, DarkTheme.S(28), actH);
         DrawTbBtn(g, btnNextMedia, "⏭");
 
         // Unified Media List
         var statY = r.Bottom - DarkTheme.S(28);
-        var contentTop = actY + actH + DarkTheme.S(6);
-        var contentRect = new Rectangle(r.X + DarkTheme.S(8), contentTop, r.Width - DarkTheme.S(16), Math.Max(40, statY - contentTop - DarkTheme.S(6)));
+        var contentRect = GetRightListContentRect();
         var oldClip = g.Clip;
         g.SetClip(contentRect);
         DrawUnifiedMediaList(g, contentRect);

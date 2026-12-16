@@ -53,7 +53,7 @@ static class Program
 
             var masterPath = Path.Combine(basePath, "master.json");
             var master = new MasterSettingsService(masterPath);
-            Loc.LoadLanguage(basePath, master.Settings.Language);
+            Loc.LoadLanguage(basePath, master.Settings.Language, master.Settings.TooltipLanguage);
             File.AppendAllText(logFile, $"[LOC] Loc loaded ({Loc.CurrentLanguage})\n");
 
             var files = args.Where(File.Exists).ToArray();

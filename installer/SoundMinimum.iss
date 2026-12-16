@@ -3,7 +3,7 @@
 #endif
 
 #define MyAppName "Sound Minimum"
-#define MyAppVersion "3.0.0"
+#define MyAppVersion "3.1.0"
 #define MyAppPublisher "logego-dev"
 #define MyAppURL "https://github.com/logego-dev/SoundMinimum"
 #define MyAppExeName "SoundMinimum.exe"
@@ -11,15 +11,15 @@
 
 #if Mode == "standalone"
   #define SourceDir "..\publish\standalone"
-  #define OutBaseName "SoundMinimum-v3.0.0-win-x64-setup-standalone"
+  #define OutBaseName "SoundMinimum-v3.1.0-win-x64-setup-standalone"
   #define ModeTag "Standalone"
 #elif Mode == "standard"
   #define SourceDir "..\publish\portable"
-  #define OutBaseName "SoundMinimum-v3.0.0-win-x64-setup-standard"
+  #define OutBaseName "SoundMinimum-v3.1.0-win-x64-setup-standard"
   #define ModeTag "Standard"
 #elif Mode == "auto"
   #define SourceDir "..\publish\portable"
-  #define OutBaseName "SoundMinimum-v3.0.0-win-x64-setup-auto"
+  #define OutBaseName "SoundMinimum-v3.1.0-win-x64-setup-auto"
   #define ModeTag "Auto"
 #else
   #error "Unknown Mode. Use standalone, standard, or auto."
@@ -62,8 +62,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 russian.InstallingDotNet=Установка .NET 8 Desktop Runtime (x64)...
 english.InstallingDotNet=Installing .NET 8 Desktop Runtime (x64)...
-russian.UpgradeNotice=Обнаружена установленная версия Sound Minimum.%nПрограмма будет обновлена до версии 3.0.0 в ту же папку.%n%nВсе ваши профили, настройки, избранное и локальный кэш будут сохранены.
-english.UpgradeNotice=An existing installation of Sound Minimum was detected.%nThe application will be upgraded to v3.0.0 in the same folder.%n%nAll your profiles, settings, favorites, and local media cache will be preserved.
+russian.UpgradeNotice=Обнаружена установленная версия Sound Minimum.%nПрограмма будет обновлена до версии 3.1.0 в ту же папку.%n%nВсе ваши профили, настройки, избранное и локальный кэш будут сохранены.
+english.UpgradeNotice=An existing installation of Sound Minimum was detected.%nThe application will be upgraded to v3.1.0 in the same folder.%n%nAll your profiles, settings, favorites, and local media cache will be preserved.
 russian.DotNetMissingWarning=На этом ПК не обнаружен .NET 8 Desktop Runtime (x64), необходимый для обычной версии.%n%nРекомендуется использовать установщик Auto (включает .NET 8) или Standalone (всё включено).%n%nПродолжить установку всё равно?
 english.DotNetMissingWarning=.NET 8 Desktop Runtime (x64) was not detected on this PC and is required for the Standard edition.%n%nWe recommend using the Auto installer (bundles .NET 8) or Standalone (all-in-one).%n%nContinue installation anyway?
 

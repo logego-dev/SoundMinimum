@@ -1,2 +1,2 @@
-Sound Minimum v3.0.0
+Sound Minimum v3.1.0
 https://github.com/logego-dev/SoundMinimum

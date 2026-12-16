@@ -17,6 +17,8 @@ public class SettingsForm : Form
 
     private readonly ComboBox _langCombo;
     private readonly ComboBox _scaleCombo;
+    private readonly CheckBox _showTooltipsCheck;
+    private readonly ComboBox _tooltipLangCombo;
     private readonly TextBox _defaultSlideBox;
     private readonly ComboBox _screenCombo;
     private readonly CheckBox _topMostCheck;
@@ -48,7 +50,7 @@ public class SettingsForm : Form
 
         EnsureProfiles();
 
-        Text = Loc.Get("Settings_Title") + " — Sound Minimum v3";
+        Text = Loc.Get("Settings_Title") + " — Sound Minimum v3.1";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -56,7 +58,7 @@ public class SettingsForm : Form
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
         Font = DarkTheme.FontNormal;
-        ClientSize = new Size(560, 680);
+        ClientSize = new Size(560, 720);
 
         var scroll = new Panel
         {
@@ -72,7 +74,7 @@ public class SettingsForm : Form
 
         var titleLbl = new Label
         {
-            Text = "⚙ " + Loc.Get("Settings_Title") + " (v3.0.0)",
+            Text = "⚙ " + Loc.Get("Settings_Title") + " (v3.1.0)",
             Font = DarkTheme.FontTitle,
             ForeColor = DarkTheme.FgAccent,
             Location = new Point(pad, y),
@@ -145,6 +147,50 @@ public class SettingsForm : Form
             }
         };
         scroll.Controls.Add(_scaleCombo);
+        y += 32;
+
+        // 1b. Tooltips Toggle + Independent Tooltip Language
+        _showTooltipsCheck = new CheckBox
+        {
+            Text = Loc.Get("Settings_ShowTooltips"),
+            Location = new Point(pad, y + 3),
+            AutoSize = true,
+            Checked = _master.Settings.ShowTooltips
+        };
+        scroll.Controls.Add(_showTooltipsCheck);
+
+        scroll.Controls.Add(new Label
+        {
+            Text = Loc.Get("Settings_TooltipLanguage"),
+            Location = new Point(pad + 262, y + 4),
+            AutoSize = true,
+            ForeColor = DarkTheme.FgDim
+        });
+
+        _tooltipLangCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(pad + 372, y),
+            Width = 140,
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText,
+            FlatStyle = FlatStyle.Flat,
+            Enabled = _master.Settings.ShowTooltips
+        };
+        _tooltipLangCombo.Items.AddRange(new object[]
+        {
+            Loc.Get("Settings_TooltipLangAuto"),
+            "Русский (RU)",
+            "English (EN)"
+        });
+        _tooltipLangCombo.SelectedIndex = _master.Settings.TooltipLanguage?.ToLowerInvariant() switch
+        {
+            "ru" => 1,
+            "en" => 2,
+            _ => 0
+        };
+        _showTooltipsCheck.CheckedChanged += (_, _) => _tooltipLangCombo.Enabled = _showTooltipsCheck.Checked;
+        scroll.Controls.Add(_tooltipLangCombo);
         y += 34;
 
         // 2. Profiles + Pack Export/Import
@@ -439,8 +485,18 @@ public class SettingsForm : Form
             }
 
             string newLang = _langCombo.SelectedIndex == 1 ? "en" : "ru";
-            bool langChanged = !string.Equals(_master.Settings.Language, newLang, StringComparison.OrdinalIgnoreCase);
+            string newTipLang = _tooltipLangCombo.SelectedIndex switch
+            {
+                1 => "ru",
+                2 => "en",
+                _ => "auto"
+            };
+            bool langChanged = !string.Equals(_master.Settings.Language, newLang, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(_master.Settings.TooltipLanguage, newTipLang, StringComparison.OrdinalIgnoreCase);
+
             _master.Settings.Language = newLang;
+            _master.Settings.ShowTooltips = _showTooltipsCheck.Checked;
+            _master.Settings.TooltipLanguage = newTipLang;
 
             _master.Settings.Stage.DefaultSlidePath = _defaultSlideBox.Text;
             _master.Settings.Stage.ScreenIndex = Math.Max(0, _screenCombo.SelectedIndex);
@@ -456,7 +512,7 @@ public class SettingsForm : Form
 
             if (langChanged)
             {
-                Loc.LoadLanguage(AppDomain.CurrentDomain.BaseDirectory, newLang);
+                Loc.LoadLanguage(AppDomain.CurrentDomain.BaseDirectory, newLang, newTipLang);
                 _onLanguageChanged?.Invoke();
             }
 

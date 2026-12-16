@@ -4,6 +4,8 @@ public class MasterSettings
 {
     public int Version { get; set; } = 3;
     public string Language { get; set; } = "ru";
+    public bool ShowTooltips { get; set; } = true;
+    public string TooltipLanguage { get; set; } = "auto"; // "auto", "ru", "en"
     public List<string> OutputDevices { get; set; } = new();
     public WindowSettings Window { get; set; } = new();
     public string LastProject { get; set; } = "";
