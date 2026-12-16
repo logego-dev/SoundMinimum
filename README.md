@@ -102,6 +102,58 @@ Release **v3.1.0** provides bilingual installers (`Russian` / `English`, support
 
 ---
 
+## История изменений (Changelog)
+
+### v3.1.0
+**Русский:**
+- Всплывающие подсказки при наведении на все элементы управления с возможностью отключения в Настройках.
+- Независимый выбор языка подсказок (по умолчанию как язык интерфейса, либо отдельно `RU` / `EN` — например, английский интерфейс и русские подсказки).
+- Единая геометрия хитбоксов для `RU` и `EN` локализаций и всех масштабов интерфейса.
+- Обновлены двуязычные установщики (`Auto`, `Standard`, `Standalone`) и портативные архивы.
+
+**English:**
+- Hover tooltips across all controls with an enable/disable toggle in Settings.
+- Independent tooltip language setting (matches UI by default, or `RU` / `EN` separately — e.g. English UI with Russian tooltips).
+- Unified hitbox geometry across `RU` and `EN` localizations and all UI scales.
+- Updated bilingual installers (`Auto`, `Standard`, `Standalone`) and portable archives.
+
+### v3.0.0
+**Русский:**
+- Выход из беты, стабильный релиз на русском языке по умолчанию + переключатель `RU / EN` в Настройках.
+- Автокэширование всех добавляемых файлов в папку программы (`cache\media\` — 45 дней с последнего использования; `cache\favorites\` — навсегда), безопасное извлечение флешки сразу после импорта.
+- Громкость `25%–200%` (`100%` по умолчанию) с мягким лимитером и отдельным ползунком для каждого файла.
+- Редактор обрезки фрагментов (`Trim In / Trim Out`) для аудио и видео с предпрослушкой и отметками на прогресс-баре.
+- Починены кроссфейд, зацикливание, прогресс-бар (включая видео на паузе), двухэкранный режим (без перехвата фокуса, безопасный старт на 1 мониторе) и живое мини-превью Экрана 2.
+- Нативный постраничный рендер PDF в Full HD, асинхронный конвертер PPTX/PPT/ODP с кэшем слайдов, 4 полноценных профиля (`Ctrl+1..4`, `F2`) + экспорт/импорт `.smpack`.
+- Добавлены 3 двуязычных установщика (`Auto` со встроенным .NET 8, `Standard`, `Standalone`) с обновлением поверх прошлой версии.
+
+**English:**
+- Stable release with Russian UI by default + `RU / EN` switcher in Settings.
+- Auto-caching of all added media inside the app folder (`cache\media\` kept 45 days from last use; `cache\favorites\` kept permanently) for immediate USB drive removal.
+- Per-file volume `25%–200%` (`100%` default) with a soft limiter and inline slider popup.
+- Visual segment trimmer (`Trim In / Trim Out`) for audio and video with preview and progress-bar markers.
+- Fixed crossfade, looping, progress bar (including paused video), dual-screen transitions (non-focus-stealing, single-monitor safe), and live Stage Mini-Preview.
+- Native Full HD PDF renderer, async PPTX/PPT/ODP conversion with slide cache, 4 full profiles (`Ctrl+1..4`, `F2`) + `.smpack` export/import.
+- Added 3 bilingual installers (`Auto` with bundled .NET 8, `Standard`, `Standalone`) supporting in-place upgrades.
+
+### v2.0.0
+**Русский:**
+- 4 переключаемых профиля (`Ctrl+1..4`, `F2`), второй экран / Сцена (`StageDisplayForm`), вывод видео со звуком из левого плейлиста с приоритетом над фоном.
+- Движок LibVLC для видео любых форматов, панель предпросмотра слайдов (`F10`), транспорт правой панели, плавные переходы «dip-to-black», масштабирование интерфейса `80%–200%`.
+
+**English:**
+- 4 switchable profiles (`Ctrl+1..4`, `F2`), Stage Display (Screen 2), priority video-with-audio playback from the main playlist.
+- LibVLC engine for all video codecs, slide preview grid (`F10`), stage transport controls, dip-to-black transitions, `80%–200%` UI scaling.
+
+### v1.0.0
+**Русский:**
+- Первый релиз: основной и фоновый аудиоплейлисты, режимы взаимодействия фона и звуков, кроссфейд, зацикливание, избранное, вывод на несколько аудиоустройств, управление проектами и бэкапами.
+
+**English:**
+- Initial release: main & background audio playlists, background interaction modes, crossfade, loop, favorites, multi-device audio output, project manager and backups.
+
+---
+
 ## Building from Source
 
 ```bash
