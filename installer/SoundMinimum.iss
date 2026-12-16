@@ -64,8 +64,8 @@ russian.InstallingDotNet=Установка .NET 8 Desktop Runtime (x64)...
 english.InstallingDotNet=Installing .NET 8 Desktop Runtime (x64)...
 russian.UpgradeNotice=Обнаружена установленная версия Sound Minimum.%nПрограмма будет обновлена до версии 3.0.0 в ту же папку.%n%nВсе ваши профили, настройки, избранное и локальный кэш будут сохранены.
 english.UpgradeNotice=An existing installation of Sound Minimum was detected.%nThe application will be upgraded to v3.0.0 in the same folder.%n%nAll your profiles, settings, favorites, and local media cache will be preserved.
-russian.DotNetMissingWarning=На этом ПК не обнаружен .NET 8 Desktop Runtime (x64), необходимый для обычной версии.%n%nРекомендуется использовать установщик Auto (скачает .NET 8 автоматически) или Standalone (всё включено).%n%nПродолжить установку всё равно?
-english.DotNetMissingWarning=.NET 8 Desktop Runtime (x64) was not detected on this PC and is required for the Standard edition.%n%nWe recommend using the Auto installer (downloads .NET 8 automatically) or Standalone (all-in-one).%n%nContinue installation anyway?
+russian.DotNetMissingWarning=На этом ПК не обнаружен .NET 8 Desktop Runtime (x64), необходимый для обычной версии.%n%nРекомендуется использовать установщик Auto (включает .NET 8) или Standalone (всё включено).%n%nПродолжить установку всё равно?
+english.DotNetMissingWarning=.NET 8 Desktop Runtime (x64) was not detected on this PC and is required for the Standard edition.%n%nWe recommend using the Auto installer (bundles .NET 8) or Standalone (all-in-one).%n%nContinue installation anyway?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -75,6 +75,9 @@ Name: "{app}"; Permissions: users-modify
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#if Mode == "auto"
+Source: "..\publish\prereqs\windowsdesktop-runtime-8-win-x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsDotNetInstall
+#endif
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\SoundMinimum.ico"
@@ -91,7 +94,6 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 var
   UpgradeDetected: Boolean;
 #if Mode == "auto"
-  DownloadPage: TDownloadWizardPage;
   DotNetMissing: Boolean;
 #endif
 
@@ -152,12 +154,7 @@ end;
 #if Mode == "auto"
 function NeedsDotNetInstall(): Boolean;
 begin
-  Result := DotNetMissing and FileExists(ExpandConstant('{tmp}\windowsdesktop-runtime-8-win-x64.exe'));
-end;
-
-function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
-begin
-  Result := True;
+  Result := DotNetMissing;
 end;
 #endif
 
@@ -167,7 +164,6 @@ begin
 
 #if Mode == "auto"
   DotNetMissing := not IsDotNet8DesktopInstalled();
-  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), @OnDownloadProgress);
 #endif
 
   if UpgradeDetected then
@@ -189,28 +185,6 @@ begin
     begin
       Result := False;
       Exit;
-    end;
-  end;
-#endif
-
-#if Mode == "auto"
-  if (CurPageID = wpReady) and DotNetMissing then
-  begin
-    DownloadPage.Clear;
-    DownloadPage.Add('https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe', 'windowsdesktop-runtime-8-win-x64.exe', '');
-    DownloadPage.Show;
-    try
-      try
-        DownloadPage.Download;
-      except
-        if DownloadPage.AbortedByUser then
-          Log('Download aborted by user.')
-        else
-          SuppressibleMsgBox(AddPeriod(GetExceptionMessage), mbCriticalError, MB_OK, IDOK);
-        Result := False;
-      end;
-    finally
-      DownloadPage.Hide;
     end;
   end;
 #endif

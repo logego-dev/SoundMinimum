@@ -44,7 +44,7 @@
 В релизе **v3.0.0** доступны двуязычные установщики (`Русский` / `English`, с автоматическим обновлением поверх предыдущей установленной версии и сохранением профилей, избранного и кэша) и портативные архивы:
 
 - **Установщики (Windows x64)**:
-  1. `SoundMinimum-v3.0.0-win-x64-setup-auto.exe` — **Авто-установщик (рекомендуется)**: сам определяет наличие `.NET 8 Desktop Runtime` и при необходимости скачивает и устанавливает его.
+  1. `SoundMinimum-v3.0.0-win-x64-setup-auto.exe` — **Авто-установщик (рекомендуется)**: включает в себя `.NET 8 Desktop Runtime (x64)` (офлайн, без интернета) и устанавливает его автоматически только при отсутствии на ПК.
   2. `SoundMinimum-v3.0.0-win-x64-setup-standard.exe` — **Обычный установщик**: облегчённый пакет для ПК с уже установленным `.NET 8 Desktop Runtime`.
   3. `SoundMinimum-v3.0.0-win-x64-setup-standalone.exe` — **Standalone-установщик**: полностью автономный, не требует интернета и `.NET`.
 - **Портативные архивы (без установки)**:
@@ -91,7 +91,7 @@ Built for concerts, theatre, conferences, video projection, and background music
 Release **v3.0.0** provides bilingual installers (`Russian` / `English`, supporting seamless in-place upgrades over previous installed versions while preserving profiles, favorites, and cache) and portable archives:
 
 - **Installers (Windows x64)**:
-  1. `SoundMinimum-v3.0.0-win-x64-setup-auto.exe` — **Auto Installer (recommended)**: detects `.NET 8 Desktop Runtime` and downloads/installs it automatically only if missing.
+  1. `SoundMinimum-v3.0.0-win-x64-setup-auto.exe` — **Auto Installer (recommended)**: bundles `.NET 8 Desktop Runtime (x64)` offline and installs it automatically only if missing on the PC.
   2. `SoundMinimum-v3.0.0-win-x64-setup-standard.exe` — **Standard Installer**: lightweight package for PCs that already have `.NET 8 Desktop Runtime`.
   3. `SoundMinimum-v3.0.0-win-x64-setup-standalone.exe` — **Standalone Installer**: fully self-contained, requires no internet and no `.NET`.
 - **Portable Archives (no install required)**:

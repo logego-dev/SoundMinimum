@@ -14,6 +14,15 @@ if (-not $iscc) {
     throw "ISCC.exe (Inno Setup 6) not found."
 }
 
+$prereqDir = "$root\publish\prereqs"
+$dotnetExe = "$prereqDir\windowsdesktop-runtime-8-win-x64.exe"
+if (-not (Test-Path $dotnetExe)) {
+    New-Item -ItemType Directory -Force -Path $prereqDir | Out-Null
+    Write-Output "=== Downloading .NET 8 Desktop Runtime (x64) ==="
+    curl.exe -sS -f -L -o $dotnetExe "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
 if (-not (Test-Path "$root\publish\portable\SoundMinimum.exe")) {
     dotnet publish "$root\SoundMinimum.csproj" -c Release -r win-x64 --self-contained false -o "$root\publish\portable"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
