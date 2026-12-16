@@ -12,15 +12,15 @@
 #if Mode == "standalone"
   #define SourceDir "..\publish\standalone"
   #define OutBaseName "SoundMinimum-v3.0.0-win-x64-setup-standalone"
-  #define ModeTag "Standalone (без .NET)"
+  #define ModeTag "Standalone"
 #elif Mode == "standard"
   #define SourceDir "..\publish\portable"
   #define OutBaseName "SoundMinimum-v3.0.0-win-x64-setup-standard"
-  #define ModeTag "Обычный (требует .NET 8)"
+  #define ModeTag "Standard"
 #elif Mode == "auto"
   #define SourceDir "..\publish\portable"
   #define OutBaseName "SoundMinimum-v3.0.0-win-x64-setup-auto"
-  #define ModeTag "Авто (сам установит .NET 8 при необходимости)"
+  #define ModeTag "Auto"
 #else
   #error "Unknown Mode. Use standalone, standard, or auto."
 #endif
@@ -29,7 +29,7 @@
 AppId={{#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName={#MyAppName} v{#MyAppVersion} — {#ModeTag}
+AppVerName={#MyAppName} v{#MyAppVersion} ({#ModeTag})
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
@@ -51,12 +51,21 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/fast
 SolidCompression=no
 WizardStyle=modern
+ShowLanguageDialog=yes
 OutputDir=..\publish\installers
 OutputBaseFilename={#OutBaseName}
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+russian.InstallingDotNet=Установка .NET 8 Desktop Runtime (x64)...
+english.InstallingDotNet=Installing .NET 8 Desktop Runtime (x64)...
+russian.UpgradeNotice=Обнаружена установленная версия Sound Minimum.%nПрограмма будет обновлена до версии 3.0.0 в ту же папку.%n%nВсе ваши профили, настройки, избранное и локальный кэш будут сохранены.
+english.UpgradeNotice=An existing installation of Sound Minimum was detected.%nThe application will be upgraded to v3.0.0 in the same folder.%n%nAll your profiles, settings, favorites, and local media cache will be preserved.
+russian.DotNetMissingWarning=На этом ПК не обнаружен .NET 8 Desktop Runtime (x64), необходимый для обычной версии.%n%nРекомендуется использовать установщик Auto (скачает .NET 8 автоматически) или Standalone (всё включено).%n%nПродолжить установку всё равно?
+english.DotNetMissingWarning=.NET 8 Desktop Runtime (x64) was not detected on this PC and is required for the Standard edition.%n%nWe recommend using the Auto installer (downloads .NET 8 automatically) or Standalone (all-in-one).%n%nContinue installation anyway?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -74,7 +83,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Run]
 #if Mode == "auto"
-Filename: "{tmp}\windowsdesktop-runtime-8-win-x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Установка .NET 8 Desktop Runtime (x64)..."; Flags: waituntilterminated; Check: NeedsDotNetInstall
+Filename: "{tmp}\windowsdesktop-runtime-8-win-x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "{cm:InstallingDotNet}"; Flags: waituntilterminated; Check: NeedsDotNetInstall
 #endif
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
@@ -164,9 +173,7 @@ begin
   if UpgradeDetected then
   begin
     WizardForm.WelcomeLabel2.Caption :=
-      'Обнаружена установленная версия Sound Minimum.' + #13#10 +
-      'Программа будет обновлена до версии {#MyAppVersion} в ту же папку.' + #13#10#13#10 +
-      'Все ваши профили, настройки, избранное и локальный кэш будут сохранены.' + #13#10#13#10 +
+      CustomMessage('UpgradeNotice') + #13#10#13#10 +
       WizardForm.WelcomeLabel2.Caption;
   end;
 end;
@@ -178,11 +185,7 @@ begin
 #if Mode == "standard"
   if (CurPageID = wpWelcome) and (not IsDotNet8DesktopInstalled()) then
   begin
-    if MsgBox(
-      'На этом ПК не обнаружен .NET 8 Desktop Runtime (x64), необходимый для обычной версии.' + #13#10#13#10 +
-      'Рекомендуется использовать установщик Auto (скачает .NET 8 автоматически) или Standalone (всё включено).' + #13#10#13#10 +
-      'Продолжить установку всё равно?',
-      mbConfirmation, MB_YESNO) = IDNO then
+    if MsgBox(CustomMessage('DotNetMissingWarning'), mbConfirmation, MB_YESNO) = IDNO then
     begin
       Result := False;
       Exit;
@@ -211,4 +214,18 @@ begin
     end;
   end;
 #endif
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  MasterJsonPath: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    MasterJsonPath := ExpandConstant('{app}\master.json');
+    if (not FileExists(MasterJsonPath)) and (ActiveLanguage() = 'english') then
+    begin
+      SaveStringToFile(MasterJsonPath, '{"Language": "en"}', False);
+    end;
+  end;
 end;
