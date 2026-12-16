@@ -1,4 +1,3 @@
-using System.Windows.Forms;
 using SoundMinimum.Models;
 using SoundMinimum.Services;
 using SoundMinimum.Themes;
@@ -10,25 +9,46 @@ namespace SoundMinimum.Forms;
 public class SettingsForm : Form
 {
     private readonly MasterSettingsService _master;
+    private readonly MediaCacheService _cache;
     private readonly Action? _onScaleChanged;
+    private readonly Action? _onLanguageChanged;
+    private readonly Func<IEnumerable<string>>? _getActivePaths;
+    private readonly Action? _onProfileImported;
+
+    private readonly ComboBox _langCombo;
     private readonly ComboBox _scaleCombo;
     private readonly TextBox _defaultSlideBox;
     private readonly ComboBox _screenCombo;
     private readonly CheckBox _topMostCheck;
     private readonly CheckBox _screenEnabledCheck;
+    private readonly NumericUpDown _transitionMsNum;
     private readonly ComboBox _bgBehaviorCombo;
+    private readonly CheckBox _softStopCheck;
+    private readonly NumericUpDown _softStopMsNum;
+    private readonly CheckBox _confirmExitCheck;
+    private readonly Label _cacheStatsLbl;
     private readonly TextBox[] _profileBoxes = new TextBox[4];
 
     private readonly double[] _scales = { 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.5, 1.75, 2.0 };
 
-    public SettingsForm(MasterSettingsService master, Action? onScaleChanged = null)
+    public SettingsForm(
+        MasterSettingsService master,
+        MediaCacheService cache,
+        Action? onScaleChanged = null,
+        Action? onLanguageChanged = null,
+        Func<IEnumerable<string>>? getActivePaths = null,
+        Action? onProfileImported = null)
     {
         _master = master;
+        _cache = cache;
         _onScaleChanged = onScaleChanged;
+        _onLanguageChanged = onLanguageChanged;
+        _getActivePaths = getActivePaths;
+        _onProfileImported = onProfileImported;
 
         EnsureProfiles();
 
-        Text = Loc.Get("Settings_Title") + " — Sound Minimum v2";
+        Text = Loc.Get("Settings_Title") + " — Sound Minimum v3";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -36,83 +56,66 @@ public class SettingsForm : Form
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
         Font = DarkTheme.FontNormal;
-        ClientSize = new System.Drawing.Size(480, 560);
+        ClientSize = new Size(560, 680);
+
+        var scroll = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BackColor = DarkTheme.BgPanel
+        };
+        Controls.Add(scroll);
 
         int pad = 16;
-        int y = pad;
+        int w = 512;
+        int y = 14;
 
-        // Title Header
         var titleLbl = new Label
         {
-            Text = "⚙ " + Loc.Get("Settings_Title") + " (v2.0)",
+            Text = "⚙ " + Loc.Get("Settings_Title") + " (v3.0.0)",
             Font = DarkTheme.FontTitle,
             ForeColor = DarkTheme.FgAccent,
             Location = new Point(pad, y),
             AutoSize = true
         };
-        Controls.Add(titleLbl);
+        scroll.Controls.Add(titleLbl);
         y += 32;
 
-        // 1. Four Profiles Renaming Section (F2)
-        var profHeaderLbl = new Label
+        // 1. Language & UI Scale row
+        scroll.Controls.Add(new Label
         {
-            Text = Loc.Get("Settings_Profiles"),
-            Font = DarkTheme.FontBold,
-            Location = new Point(pad, y),
-            AutoSize = true,
-            ForeColor = DarkTheme.FgOrange
-        };
-        Controls.Add(profHeaderLbl);
-        y += 24;
-
-        int profColW = 216;
-        for (int i = 0; i < 4; i++)
-        {
-            var pEntry = _master.Settings.Profiles[i];
-            int col = i % 2;
-            int row = i / 2;
-            int px = pad + col * (profColW + 16);
-            int py = y + row * 28;
-
-            var pLbl = new Label
-            {
-                Text = $"#{i + 1}:",
-                Location = new Point(px, py + 3),
-                Width = 24,
-                ForeColor = (pEntry.Id == _master.Settings.ActiveProfileId) ? DarkTheme.FgAccent : DarkTheme.FgDim
-            };
-            Controls.Add(pLbl);
-
-            var pBox = new TextBox
-            {
-                Location = new Point(px + 26, py),
-                Width = profColW - 26,
-                BackColor = DarkTheme.BgInput,
-                ForeColor = DarkTheme.FgText,
-                BorderStyle = BorderStyle.FixedSingle,
-                Text = pEntry.Name
-            };
-            _profileBoxes[i] = pBox;
-            Controls.Add(pBox);
-        }
-        y += 62;
-
-        // 2. UI Scale Multiplier
-        var scaleLbl = new Label
-        {
-            Text = Loc.Get("Settings_UiScale"),
+            Text = Loc.Get("Settings_Language"),
             Location = new Point(pad, y),
             AutoSize = true,
             ForeColor = DarkTheme.FgDim
-        };
-        Controls.Add(scaleLbl);
+        });
+        scroll.Controls.Add(new Label
+        {
+            Text = Loc.Get("Settings_UiScale"),
+            Location = new Point(pad + 262, y),
+            AutoSize = true,
+            ForeColor = DarkTheme.FgDim
+        });
         y += 20;
+
+        _langCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(pad, y),
+            Width = 248,
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText,
+            FlatStyle = FlatStyle.Flat
+        };
+        _langCombo.Items.AddRange(new object[] { "Русский (RU)", "English (EN)" });
+        _langCombo.SelectedIndex = string.Equals(_master.Settings.Language, "en", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        scroll.Controls.Add(_langCombo);
 
         _scaleCombo = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Location = new Point(pad, y),
-            Width = 448,
+            Location = new Point(pad + 262, y),
+            Width = 250,
             BackColor = DarkTheme.BgInput,
             ForeColor = DarkTheme.FgText,
             FlatStyle = FlatStyle.Flat
@@ -120,20 +123,15 @@ public class SettingsForm : Form
         foreach (var s in _scales)
         {
             string label = $"{Math.Round(s * 100)}%";
-            if (Math.Abs(s - 1.0) < 0.01) label += " (100% - Default)";
+            if (Math.Abs(s - 1.0) < 0.01) label += " (100%)";
             _scaleCombo.Items.Add(label);
         }
-
-        int bestIdx = 2; // 1.0
+        int bestIdx = 2;
         double minDiff = double.MaxValue;
         for (int i = 0; i < _scales.Length; i++)
         {
             double diff = Math.Abs(_scales[i] - _master.Settings.UiScale);
-            if (diff < minDiff)
-            {
-                minDiff = diff;
-                bestIdx = i;
-            }
+            if (diff < minDiff) { minDiff = diff; bestIdx = i; }
         }
         _scaleCombo.SelectedIndex = bestIdx;
         _scaleCombo.SelectedIndexChanged += (_, _) =>
@@ -146,151 +144,191 @@ public class SettingsForm : Form
                 _onScaleChanged?.Invoke();
             }
         };
-        Controls.Add(_scaleCombo);
+        scroll.Controls.Add(_scaleCombo);
         y += 34;
 
-        // 3. Default Splash / Slide Image
-        var defLbl = new Label
+        // 2. Profiles + Pack Export/Import
+        scroll.Controls.Add(new Label
+        {
+            Text = Loc.Get("Settings_Profiles"),
+            Font = DarkTheme.FontBold,
+            Location = new Point(pad, y),
+            AutoSize = true,
+            ForeColor = DarkTheme.FgOrange
+        });
+        y += 22;
+
+        int profColW = 248;
+        for (int i = 0; i < 4; i++)
+        {
+            var pEntry = _master.Settings.Profiles[i];
+            int col = i % 2;
+            int row = i / 2;
+            int px = pad + col * (profColW + 16);
+            int py = y + row * 28;
+
+            scroll.Controls.Add(new Label
+            {
+                Text = $"#{i + 1}:",
+                Location = new Point(px, py + 3),
+                Width = 24,
+                ForeColor = pEntry.Id == _master.Settings.ActiveProfileId ? DarkTheme.FgAccent : DarkTheme.FgDim
+            });
+
+            var pBox = new TextBox
+            {
+                Location = new Point(px + 26, py),
+                Width = profColW - 26,
+                BackColor = DarkTheme.BgInput,
+                ForeColor = DarkTheme.FgText,
+                BorderStyle = BorderStyle.FixedSingle,
+                Text = pEntry.Name
+            };
+            _profileBoxes[i] = pBox;
+            scroll.Controls.Add(pBox);
+        }
+        y += 60;
+
+        var btnExportPack = MakeBtn(Loc.Get("Settings_ExportPack"), pad, y, 248, 26);
+        btnExportPack.Click += (_, _) => ExportActiveProfile();
+        scroll.Controls.Add(btnExportPack);
+
+        var btnImportPack = MakeBtn(Loc.Get("Settings_ImportPack"), pad + 262, y, 250, 26);
+        btnImportPack.Click += (_, _) => ImportIntoActiveProfile();
+        scroll.Controls.Add(btnImportPack);
+        y += 36;
+
+        // 3. Default Splash Image
+        scroll.Controls.Add(new Label
         {
             Text = Loc.Get("Settings_DefaultSlide"),
             Location = new Point(pad, y),
             AutoSize = true,
             ForeColor = DarkTheme.FgDim
-        };
-        Controls.Add(defLbl);
+        });
         y += 20;
 
         _defaultSlideBox = new TextBox
         {
             Location = new Point(pad, y),
-            Width = 288,
+            Width = 340,
             BackColor = DarkTheme.BgInput,
             ForeColor = DarkTheme.FgText,
             BorderStyle = BorderStyle.FixedSingle,
             ReadOnly = true,
             Text = _master.Settings.Stage.DefaultSlidePath
         };
-        Controls.Add(_defaultSlideBox);
+        scroll.Controls.Add(_defaultSlideBox);
 
-        var btnBrowse = new Button
-        {
-            Text = Loc.Get("Settings_Browse"),
-            Location = new Point(pad + 294, y - 1),
-            Width = 86,
-            Height = 24,
-            BackColor = DarkTheme.BgInput,
-            ForeColor = DarkTheme.FgText,
-            FlatStyle = FlatStyle.Flat
-        };
-        btnBrowse.FlatAppearance.BorderColor = DarkTheme.BorderColor;
+        var btnBrowse = MakeBtn(Loc.Get("Settings_Browse"), pad + 346, y - 1, 90, 24);
         btnBrowse.Click += (_, _) =>
         {
             using var ofd = new OpenFileDialog
             {
-                Title = "Select Default Splash / Slide Image",
-                Filter = "Image Files|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All Files|*.*"
+                Title = Loc.Get("Settings_DefaultSlide"),
+                Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All Files|*.*"
             };
             if (ofd.ShowDialog(this) == DialogResult.OK)
             {
-                _defaultSlideBox.Text = ofd.FileName;
-                _master.Settings.Stage.DefaultSlidePath = ofd.FileName;
+                var cached = _cache.CacheFile(ofd.FileName, isFavorite: true);
+                _defaultSlideBox.Text = cached;
+                _master.Settings.Stage.DefaultSlidePath = cached;
             }
         };
-        Controls.Add(btnBrowse);
+        scroll.Controls.Add(btnBrowse);
 
-        var btnReset = new Button
-        {
-            Text = Loc.Get("Settings_Reset"),
-            Location = new Point(pad + 386, y - 1),
-            Width = 62,
-            Height = 24,
-            BackColor = DarkTheme.BgInput,
-            ForeColor = DarkTheme.FgDim,
-            FlatStyle = FlatStyle.Flat
-        };
-        btnReset.FlatAppearance.BorderColor = DarkTheme.BorderColor;
+        var btnReset = MakeBtn(Loc.Get("Settings_Reset"), pad + 442, y - 1, 70, 24);
+        btnReset.ForeColor = DarkTheme.FgDim;
         btnReset.Click += (_, _) =>
         {
             _defaultSlideBox.Text = "";
             _master.Settings.Stage.DefaultSlidePath = "";
         };
-        Controls.Add(btnReset);
+        scroll.Controls.Add(btnReset);
         y += 34;
 
-        // 4. Target Screen
-        var screenLbl = new Label
+        // 4. Screen 2 Target & Transition
+        scroll.Controls.Add(new Label
         {
             Text = Loc.Get("Settings_ScreenTarget"),
             Location = new Point(pad, y),
             AutoSize = true,
             ForeColor = DarkTheme.FgDim
-        };
-        Controls.Add(screenLbl);
+        });
         y += 20;
 
         _screenCombo = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Location = new Point(pad, y),
-            Width = 448,
+            Width = 418,
             BackColor = DarkTheme.BgInput,
             ForeColor = DarkTheme.FgText,
             FlatStyle = FlatStyle.Flat
         };
-        var screens = Screen.AllScreens;
-        for (int i = 0; i < screens.Length; i++)
-        {
-            var s = screens[i];
-            string primaryTag = s.Primary ? " [Primary]" : "";
-            _screenCombo.Items.Add($"Screen {i + 1} ({s.Bounds.Width}x{s.Bounds.Height}){primaryTag}");
-        }
-        int curScreen = _master.Settings.Stage.ScreenIndex;
-        if (curScreen >= 0 && curScreen < screens.Length)
-            _screenCombo.SelectedIndex = curScreen;
-        else
-            _screenCombo.SelectedIndex = Math.Min(1, screens.Length - 1);
+        PopulateScreens();
+        scroll.Controls.Add(_screenCombo);
 
-        Controls.Add(_screenCombo);
-        y += 32;
+        var btnRefreshScreens = MakeBtn(Loc.Get("Settings_RefreshScreens"), pad + 424, y - 1, 88, 24);
+        btnRefreshScreens.Click += (_, _) => PopulateScreens();
+        scroll.Controls.Add(btnRefreshScreens);
+        y += 30;
 
-        // 5. Checkboxes: TopMost & ScreenEnabled
         _topMostCheck = new CheckBox
         {
             Text = Loc.Get("Settings_ScreenTopMost"),
             Location = new Point(pad, y),
             AutoSize = true,
-            Checked = _master.Settings.Stage.TopMost,
-            ForeColor = DarkTheme.FgText
+            Checked = _master.Settings.Stage.TopMost
         };
-        Controls.Add(_topMostCheck);
+        scroll.Controls.Add(_topMostCheck);
 
         _screenEnabledCheck = new CheckBox
         {
             Text = Loc.Get("Settings_ScreenEnabled"),
-            Location = new Point(pad + 200, y),
+            Location = new Point(pad + 245, y),
             AutoSize = true,
-            Checked = _master.Settings.Stage.ScreenEnabled,
-            ForeColor = DarkTheme.FgText
+            Checked = _master.Settings.Stage.ScreenEnabled
         };
-        Controls.Add(_screenEnabledCheck);
+        scroll.Controls.Add(_screenEnabledCheck);
         y += 28;
 
-        // 6. Background Music Behavior
-        var bgLbl = new Label
+        scroll.Controls.Add(new Label
         {
-            Text = "Background Behavior / Режим фона:",
+            Text = Loc.Get("Settings_TransitionMs"),
+            Location = new Point(pad, y + 3),
+            AutoSize = true,
+            ForeColor = DarkTheme.FgDim
+        });
+        _transitionMsNum = new NumericUpDown
+        {
+            Location = new Point(pad + 260, y),
+            Width = 90,
+            Minimum = 0,
+            Maximum = 2000,
+            Increment = 50,
+            Value = Math.Clamp(_master.Settings.Stage.TransitionDurationMs, 0, 2000),
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText
+        };
+        scroll.Controls.Add(_transitionMsNum);
+        y += 32;
+
+        // 5. Audio Behavior & Soft Stop & Exit Protection
+        scroll.Controls.Add(new Label
+        {
+            Text = Loc.Get("Settings_BgBehavior"),
             Location = new Point(pad, y),
             AutoSize = true,
             ForeColor = DarkTheme.FgDim
-        };
-        Controls.Add(bgLbl);
+        });
         y += 20;
 
         _bgBehaviorCombo = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Location = new Point(pad, y),
-            Width = 448,
+            Width = w,
             BackColor = DarkTheme.BgInput,
             ForeColor = DarkTheme.FgText,
             FlatStyle = FlatStyle.Flat
@@ -311,16 +349,82 @@ public class SettingsForm : Form
                 selBeh = i;
         }
         _bgBehaviorCombo.SelectedIndex = selBeh;
-        Controls.Add(_bgBehaviorCombo);
-        y += 36;
+        scroll.Controls.Add(_bgBehaviorCombo);
+        y += 32;
 
-        // Action Buttons
+        _softStopCheck = new CheckBox
+        {
+            Text = Loc.Get("Settings_SoftStop"),
+            Location = new Point(pad, y + 2),
+            AutoSize = true,
+            Checked = _master.Settings.SoftStopFadeEnabled
+        };
+        scroll.Controls.Add(_softStopCheck);
+
+        _softStopMsNum = new NumericUpDown
+        {
+            Location = new Point(pad + 340, y),
+            Width = 80,
+            Minimum = 100,
+            Maximum = 1500,
+            Increment = 50,
+            Value = Math.Clamp(_master.Settings.SoftStopFadeMs, 100, 1500),
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText
+        };
+        scroll.Controls.Add(_softStopMsNum);
+        y += 28;
+
+        _confirmExitCheck = new CheckBox
+        {
+            Text = Loc.Get("Settings_ConfirmExit"),
+            Location = new Point(pad, y),
+            AutoSize = true,
+            Checked = _master.Settings.ConfirmExitOnAir
+        };
+        scroll.Controls.Add(_confirmExitCheck);
+        y += 32;
+
+        // 6. Media Cache Panel
+        scroll.Controls.Add(new Label
+        {
+            Text = "💾 " + Loc.Get("Settings_CacheHeader"),
+            Font = DarkTheme.FontBold,
+            ForeColor = DarkTheme.FgAccent,
+            Location = new Point(pad, y),
+            AutoSize = true
+        });
+        y += 22;
+
+        _cacheStatsLbl = new Label
+        {
+            Location = new Point(pad, y),
+            Size = new Size(w, 20),
+            ForeColor = DarkTheme.FgDim,
+            Font = DarkTheme.FontSmall
+        };
+        scroll.Controls.Add(_cacheStatsLbl);
+        RefreshCacheStats();
+        y += 24;
+
+        var btnClearCache = MakeBtn(Loc.Get("Settings_ClearCache"), pad, y, 220, 26);
+        btnClearCache.Click += (_, _) =>
+        {
+            var keep = _getActivePaths?.Invoke();
+            int removed = _cache.ClearTemporaryCache(keep);
+            RefreshCacheStats();
+            MessageBox.Show(Loc.Get("Settings_CacheCleared", removed), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
+        scroll.Controls.Add(btnClearCache);
+        y += 40;
+
+        // Save / Cancel
         var btnSave = new Button
         {
             Text = Loc.Get("Settings_Save"),
-            Location = new Point(pad + 258, y),
-            Width = 92,
-            Height = 28,
+            Location = new Point(pad + w - 200, y),
+            Width = 96,
+            Height = 30,
             BackColor = Color.FromArgb(25, 110, 65),
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat
@@ -334,33 +438,137 @@ public class SettingsForm : Form
                     _master.Settings.Profiles[i].Name = _profileBoxes[i].Text.Trim();
             }
 
+            string newLang = _langCombo.SelectedIndex == 1 ? "en" : "ru";
+            bool langChanged = !string.Equals(_master.Settings.Language, newLang, StringComparison.OrdinalIgnoreCase);
+            _master.Settings.Language = newLang;
+
             _master.Settings.Stage.DefaultSlidePath = _defaultSlideBox.Text;
-            _master.Settings.Stage.ScreenIndex = _screenCombo.SelectedIndex;
+            _master.Settings.Stage.ScreenIndex = Math.Max(0, _screenCombo.SelectedIndex);
             _master.Settings.Stage.TopMost = _topMostCheck.Checked;
             _master.Settings.Stage.ScreenEnabled = _screenEnabledCheck.Checked;
+            _master.Settings.Stage.TransitionDurationMs = (int)_transitionMsNum.Value;
             _master.Settings.BackgroundMusic.Behavior = behOptions[_bgBehaviorCombo.SelectedIndex].Item1;
+            _master.Settings.SoftStopFadeEnabled = _softStopCheck.Checked;
+            _master.Settings.SoftStopFadeMs = (int)_softStopMsNum.Value;
+            _master.Settings.ConfirmExitOnAir = _confirmExitCheck.Checked;
+
             _master.Save();
+
+            if (langChanged)
+            {
+                Loc.LoadLanguage(AppDomain.CurrentDomain.BaseDirectory, newLang);
+                _onLanguageChanged?.Invoke();
+            }
+
             DialogResult = DialogResult.OK;
             Close();
         };
-        Controls.Add(btnSave);
+        scroll.Controls.Add(btnSave);
 
-        var btnCancel = new Button
+        var btnCancel = MakeBtn(Loc.Get("Settings_Cancel"), pad + w - 96, y, 96, 30);
+        btnCancel.Click += (_, _) => Close();
+        scroll.Controls.Add(btnCancel);
+
+        // Ensure bottom padding inside scroll
+        scroll.Controls.Add(new Label { Location = new Point(pad, y + 40), Size = new Size(10, 10) });
+    }
+
+    private Button MakeBtn(string text, int x, int y, int w, int h)
+    {
+        var b = new Button
         {
-            Text = Loc.Get("Settings_Cancel"),
-            Location = new Point(pad + 356, y),
-            Width = 92,
-            Height = 28,
+            Text = text,
+            Location = new Point(x, y),
+            Size = new Size(w, h),
             BackColor = DarkTheme.BgInput,
             ForeColor = DarkTheme.FgText,
-            FlatStyle = FlatStyle.Flat
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.FontSmall
         };
-        btnCancel.FlatAppearance.BorderColor = DarkTheme.BorderColor;
-        btnCancel.Click += (_, _) =>
+        b.FlatAppearance.BorderColor = DarkTheme.BorderColor;
+        return b;
+    }
+
+    private void PopulateScreens()
+    {
+        _screenCombo.Items.Clear();
+        var screens = Screen.AllScreens;
+        for (int i = 0; i < screens.Length; i++)
         {
-            Close();
+            var s = screens[i];
+            string primaryTag = s.Primary ? " [Основной]" : "";
+            _screenCombo.Items.Add($"Экран {i + 1} ({s.Bounds.Width}x{s.Bounds.Height}){primaryTag}");
+        }
+        int curScreen = _master.Settings.Stage.ScreenIndex;
+        if (curScreen >= 0 && curScreen < screens.Length)
+            _screenCombo.SelectedIndex = curScreen;
+        else
+            _screenCombo.SelectedIndex = Math.Min(1, Math.Max(0, screens.Length - 1));
+    }
+
+    private void RefreshCacheStats()
+    {
+        var st = _cache.GetStats();
+        _cacheStatsLbl.Text = Loc.Get(
+            "Settings_CacheStats",
+            st.FavoriteCount,
+            MediaCacheService.FormatBytes(st.FavoriteBytes),
+            st.MediaCount,
+            MediaCacheService.FormatBytes(st.MediaBytes));
+    }
+
+    private void ExportActiveProfile()
+    {
+        var active = _master.Settings.Profiles.FirstOrDefault(p => p.Id == _master.Settings.ActiveProfileId);
+        if (active == null) return;
+
+        using var sfd = new SaveFileDialog
+        {
+            Filter = "Sound Minimum Profile Pack|*.smpack",
+            FileName = $"{active.Name}.smpack"
         };
-        Controls.Add(btnCancel);
+        if (sfd.ShowDialog(this) == DialogResult.OK)
+        {
+            try
+            {
+                ProfilePackageService.ExportProfile(active, _cache, sfd.FileName);
+                MessageBox.Show(Loc.Get("Settings_PackExported", sfd.FileName), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
+
+    private void ImportIntoActiveProfile()
+    {
+        using var ofd = new OpenFileDialog
+        {
+            Filter = "Sound Minimum Profile Pack|*.smpack"
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+        try
+        {
+            var imported = ProfilePackageService.ImportProfile(ofd.FileName, _cache);
+            int targetId = _master.Settings.ActiveProfileId;
+            int idx = _master.Settings.Profiles.FindIndex(p => p.Id == targetId);
+            if (idx >= 0)
+            {
+                imported.Id = targetId;
+                _master.Settings.Profiles[idx] = imported;
+                _profileBoxes[idx].Text = imported.Name;
+                _master.Save();
+                _onProfileImported?.Invoke();
+                RefreshCacheStats();
+                MessageBox.Show(Loc.Get("Settings_PackImported", targetId), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void EnsureProfiles()
@@ -369,10 +577,10 @@ public class SettingsForm : Form
         {
             _master.Settings.Profiles = new List<ProfileEntry>
             {
-                new ProfileEntry { Id = 1, Name = "Profile 1" },
-                new ProfileEntry { Id = 2, Name = "Profile 2" },
-                new ProfileEntry { Id = 3, Name = "Profile 3" },
-                new ProfileEntry { Id = 4, Name = "Profile 4" }
+                new() { Id = 1, Name = Loc.Get("Profile_1") },
+                new() { Id = 2, Name = Loc.Get("Profile_2") },
+                new() { Id = 3, Name = Loc.Get("Profile_3") },
+                new() { Id = 4, Name = Loc.Get("Profile_4") }
             };
             _master.Settings.ActiveProfileId = 1;
             _master.Save();
@@ -380,7 +588,7 @@ public class SettingsForm : Form
         while (_master.Settings.Profiles.Count < 4)
         {
             int id = _master.Settings.Profiles.Count + 1;
-            _master.Settings.Profiles.Add(new ProfileEntry { Id = id, Name = $"Profile {id}" });
+            _master.Settings.Profiles.Add(new ProfileEntry { Id = id, Name = Loc.Get($"Profile_{id}") });
         }
     }
 }

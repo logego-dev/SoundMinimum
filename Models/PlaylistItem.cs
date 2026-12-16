@@ -7,11 +7,16 @@ public class PlaylistItem
     private bool? _isVideo;
 
     public string FilePath { get; set; } = "";
+    public string OriginalFilePath { get; set; } = "";
     public string DisplayName { get; set; } = "";
-    public double Volume { get; set; } = 0.8;
+    public double Volume { get; set; } = 1.0; // Default 100%, range 0.25..2.0
     public bool Loop { get; set; }
     public bool Crossfade { get; set; } = true;
     public double FadeDuration { get; set; } = 2.0;
+    public double TrimStartSeconds { get; set; } = 0.0;
+    public double? TrimEndSeconds { get; set; } = null;
+
+    public bool HasTrim => TrimStartSeconds > 0.01 || TrimEndSeconds.HasValue;
 
     public bool IsVideo
     {

@@ -1,22 +1,26 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.IO.Compression;
 using System.Text.RegularExpressions;
+using PDFtoImage;
 
 namespace SoundMinimum.Services;
 
 public class PresentationService : IDisposable
 {
+    private readonly MediaCacheService? _cache;
     private readonly List<string> _slidePaths = new();
     private readonly Dictionary<int, Image> _thumbnailCache = new();
+    private readonly object _thumbLock = new();
     private int _currentSlideIndex = 0;
     private string _currentFilePath = "";
-    private string? _tempDir;
+    private bool _isLoading;
 
     public string CurrentFilePath => _currentFilePath;
     public int SlideCount => _slidePaths.Count;
     public IReadOnlyList<string> SlidePaths => _slidePaths;
+    public bool IsLoading => _isLoading;
+    public string? LastError { get; private set; }
 
     public int CurrentSlideIndex
     {
@@ -36,6 +40,11 @@ public class PresentationService : IDisposable
 
     public event Action<int>? OnSlideChanged;
     public event Action? OnPresentationLoaded;
+
+    public PresentationService(MediaCacheService? cache = null)
+    {
+        _cache = cache;
+    }
 
     public bool NextSlide()
     {
@@ -57,17 +66,22 @@ public class PresentationService : IDisposable
         return false;
     }
 
-    public Image? GetThumbnail(int index, int w = 120, int h = 70)
+    public Image? GetThumbnail(int index, int w = 160, int h = 90)
     {
         if (index < 0 || index >= _slidePaths.Count) return null;
-        if (_thumbnailCache.TryGetValue(index, out var cached)) return cached;
+
+        lock (_thumbLock)
+        {
+            if (_thumbnailCache.TryGetValue(index, out var cached))
+                return cached;
+        }
 
         var path = _slidePaths[index];
         if (!File.Exists(path)) return null;
 
         try
         {
-            using var fs = File.OpenRead(path);
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var orig = Image.FromStream(fs);
             var thumb = new Bitmap(w, h);
             using (var g = Graphics.FromImage(thumb))
@@ -75,13 +89,21 @@ public class PresentationService : IDisposable
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.Black);
                 float scale = Math.Min((float)w / orig.Width, (float)h / orig.Height);
-                int dw = (int)(orig.Width * scale);
-                int dh = (int)(orig.Height * scale);
+                int dw = Math.Max(1, (int)(orig.Width * scale));
+                int dh = Math.Max(1, (int)(orig.Height * scale));
                 int dx = (w - dw) / 2;
                 int dy = (h - dh) / 2;
                 g.DrawImage(orig, dx, dy, dw, dh);
             }
-            _thumbnailCache[index] = thumb;
+            lock (_thumbLock)
+            {
+                if (_thumbnailCache.TryGetValue(index, out var existing))
+                {
+                    thumb.Dispose();
+                    return existing;
+                }
+                _thumbnailCache[index] = thumb;
+            }
             return thumb;
         }
         catch
@@ -90,152 +112,195 @@ public class PresentationService : IDisposable
         }
     }
 
-    public bool LoadPresentation(string filePath)
+    public async Task<bool> LoadPresentationAsync(string filePath, CancellationToken ct = default)
     {
-        if (!File.Exists(filePath)) return false;
+        var resolved = _cache != null ? _cache.ResolvePath(filePath) : filePath;
+        if (!File.Exists(resolved))
+        {
+            LastError = "File not found";
+            return false;
+        }
 
-        _currentFilePath = filePath;
+        _isLoading = true;
+        LastError = null;
+        _currentFilePath = resolved;
         ClearCache();
         _slidePaths.Clear();
         _currentSlideIndex = 0;
 
-        var ext = Path.GetExtension(filePath).ToLowerInvariant();
-        if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
-        {
-            _slidePaths.Add(filePath);
-            OnPresentationLoaded?.Invoke();
-            return true;
-        }
-
-        CleanupTemp();
-        _tempDir = Path.Combine(Path.GetTempPath(), "SoundMinimum_PPT_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_tempDir);
-
-        bool success = false;
-
-        // Try PowerPoint COM if installed
         try
         {
-            var pptType = Type.GetTypeFromProgID("PowerPoint.Application");
-            if (pptType != null)
+            var ext = Path.GetExtension(resolved).ToLowerInvariant();
+            if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
             {
-                dynamic ppt = Activator.CreateInstance(pptType)!;
-                try
-                {
-                    dynamic pres = ppt.Presentations.Open(filePath, 1, 0, 0); // ReadOnly, Untitled, WithWindow=false
-                    pres.Export(_tempDir, "PNG", 1920, 1080);
-                    pres.Close();
-                    success = true;
-                }
-                finally
-                {
-                    try { ppt.Quit(); } catch { }
-                }
+                _slidePaths.Add(resolved);
+                OnPresentationLoaded?.Invoke();
+                return true;
             }
-        }
-        catch { }
 
-        // Try LibreOffice CLI if PowerPoint not available or failed
-        if (!success)
-        {
-            var soffice = FindLibreOffice();
-            if (!string.IsNullOrEmpty(soffice))
+            var slideDir = _cache != null
+                ? _cache.GetSlideCacheDir(resolved)
+                : Path.Combine(Path.GetTempPath(), "SoundMinimum_Slides_" + Path.GetFileNameWithoutExtension(resolved));
+
+            Directory.CreateDirectory(slideDir);
+
+            // Check persistent slide cache first
+            var existingSlides = CollectSlideImages(slideDir);
+            if (existingSlides.Count > 0)
             {
-                try
+                _slidePaths.AddRange(existingSlides);
+                OnPresentationLoaded?.Invoke();
+                return true;
+            }
+
+            bool rendered = await Task.Run(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+
+                if (ext == ".pdf")
                 {
-                    var cmd = ext == ".pdf"
-                        ? $"--headless --convert-to png \"{filePath}\" --outdir \"{_tempDir}\""
-                        : $"--headless --convert-to html \"{filePath}\" --outdir \"{_tempDir}\"";
+                    return RenderPdfToPngs(resolved, slideDir, ct);
+                }
 
-                    var psi = new ProcessStartInfo(soffice, cmd)
+                // For PPTX / PPT / ODP:
+                // 1. Prefer LibreOffice --convert-to pdf -> then native PDFtoImage render
+                var soffice = FindLibreOffice();
+                if (!string.IsNullOrEmpty(soffice))
+                {
+                    var tmpPdfDir = Path.Combine(Path.GetTempPath(), "SM_LO_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(tmpPdfDir);
+                    try
                     {
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    };
-                    using var proc = Process.Start(psi);
-                    proc?.WaitForExit(30000);
-                    success = Directory.GetFiles(_tempDir, "*.png").Length > 0
-                           || Directory.GetFiles(_tempDir, "*.jpg").Length > 0;
-
-                    if (!success && ext == ".pdf")
-                    {
-                        var psi2 = new ProcessStartInfo(soffice, $"--headless --convert-to html \"{filePath}\" --outdir \"{_tempDir}\"")
+                        var psi = new ProcessStartInfo(soffice, $"--headless --convert-to pdf \"{resolved}\" --outdir \"{tmpPdfDir}\"")
                         {
                             CreateNoWindow = true,
                             UseShellExecute = false
                         };
-                        using var proc2 = Process.Start(psi2);
-                        proc2?.WaitForExit(30000);
-                        success = Directory.GetFiles(_tempDir, "*.png").Length > 0
-                               || Directory.GetFiles(_tempDir, "*.jpg").Length > 0;
+                        using var proc = Process.Start(psi);
+                        proc?.WaitForExit(60000);
+                        var pdfFile = Directory.GetFiles(tmpPdfDir, "*.pdf").FirstOrDefault();
+                        if (!string.IsNullOrEmpty(pdfFile) && File.Exists(pdfFile))
+                        {
+                            if (RenderPdfToPngs(pdfFile, slideDir, ct))
+                                return true;
+                        }
                     }
-                }
-                catch { }
-            }
-        }
-
-        // Fallback: extract images from PPTX archive (ppt/media/)
-        if (!success && ext is ".pptx")
-        {
-            try
-            {
-                using var zip = ZipFile.OpenRead(filePath);
-                int count = 0;
-                foreach (var entry in zip.Entries)
-                {
-                    if (entry.FullName.StartsWith("ppt/media/", StringComparison.OrdinalIgnoreCase) &&
-                        (entry.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                         entry.Name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                         entry.Name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)))
+                    catch { }
+                    finally
                     {
-                        var dest = Path.Combine(_tempDir, $"extracted_{count:D3}_{entry.Name}");
-                        entry.ExtractToFile(dest, true);
-                        count++;
+                        try { Directory.Delete(tmpPdfDir, true); } catch { }
                     }
                 }
-                if (count > 0) success = true;
-            }
-            catch { }
-        }
 
-        // Collect all images in temp directory
-        if (Directory.Exists(_tempDir))
-        {
-            var images = Directory.GetFiles(_tempDir, "*.*")
-                .Where(f =>
+                // 2. Try Microsoft PowerPoint COM safely (NEVER kill user's already-running PowerPoint)
+                if (ExportViaPowerPointCom(resolved, slideDir))
                 {
-                    var e = Path.GetExtension(f).ToLowerInvariant();
-                    return e is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp";
-                })
-                .OrderBy(f => NaturalSortKey(Path.GetFileName(f)))
-                .ToList();
+                    return CollectSlideImages(slideDir).Count > 0;
+                }
 
-            _slidePaths.AddRange(images);
+                return false;
+            }, ct);
+
+            var slides = CollectSlideImages(slideDir);
+            _slidePaths.AddRange(slides);
+
+            if (!rendered || _slidePaths.Count == 0)
+            {
+                LastError = Loc.Get("Stage_SlidesFailed");
+            }
+
+            OnPresentationLoaded?.Invoke();
+            return _slidePaths.Count > 0;
         }
-
-        OnPresentationLoaded?.Invoke();
-        return _slidePaths.Count > 0;
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            OnPresentationLoaded?.Invoke();
+            return false;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
     }
 
-    public static void LaunchExternalSlideShow(string filePath)
+    public bool LoadPresentation(string filePath)
     {
-        if (!File.Exists(filePath)) return;
-        var soffice = FindLibreOffice();
-        if (!string.IsNullOrEmpty(soffice))
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo(soffice, $"--show \"{filePath}\"") { UseShellExecute = true });
-                return;
-            }
-            catch { }
-        }
+        return LoadPresentationAsync(filePath).GetAwaiter().GetResult();
+    }
 
+    private static bool RenderPdfToPngs(string pdfPath, string outputDir, CancellationToken ct)
+    {
         try
         {
-            Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
+            var pdfBytes = File.ReadAllBytes(pdfPath);
+            int pageCount = Conversion.GetPageCount(pdfBytes);
+            if (pageCount <= 0) return false;
+
+            var options = new RenderOptions(Dpi: 150, Width: 1920, WithAnnotations: true, WithFormFill: true);
+
+            for (int page = 0; page < pageCount; page++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var outPath = Path.Combine(outputDir, $"slide_{page + 1:D4}.png");
+                using var ms = new MemoryStream(pdfBytes);
+                Conversion.SavePng(outPath, ms, page: (Index)page, leaveOpen: false, options: options);
+            }
+
+            return CollectSlideImages(outputDir).Count > 0;
         }
-        catch { }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool ExportViaPowerPointCom(string filePath, string outputDir)
+    {
+        bool hadExistingPpt = Process.GetProcessesByName("POWERPNT").Length > 0;
+        dynamic? ppt = null;
+        dynamic? pres = null;
+        try
+        {
+            var pptType = Type.GetTypeFromProgID("PowerPoint.Application");
+            if (pptType == null) return false;
+
+            ppt = Activator.CreateInstance(pptType);
+            if (ppt == null) return false;
+
+            pres = ppt.Presentations.Open(filePath, 1, 0, 0);
+            pres.Export(outputDir, "PNG", 1920, 1080);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            try { pres?.Close(); } catch { }
+            if (!hadExistingPpt)
+            {
+                try { ppt?.Quit(); } catch { }
+            }
+        }
+    }
+
+    private static List<string> CollectSlideImages(string dir)
+    {
+        if (!Directory.Exists(dir)) return new();
+        return Directory.GetFiles(dir, "*.*")
+            .Where(f =>
+            {
+                var e = Path.GetExtension(f).ToLowerInvariant();
+                return e is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp";
+            })
+            .OrderBy(f => NaturalSortKey(Path.GetFileName(f)))
+            .ToList();
     }
 
     private static string? FindLibreOffice()
@@ -245,11 +310,7 @@ public class PresentationService : IDisposable
             @"C:\Program Files\LibreOffice\program\soffice.exe",
             @"C:\Program Files (x86)\LibreOffice\program\soffice.exe"
         };
-        foreach (var c in candidates)
-        {
-            if (File.Exists(c)) return c;
-        }
-        return null;
+        return candidates.FirstOrDefault(File.Exists);
     }
 
     private static string NaturalSortKey(string s)
@@ -259,25 +320,18 @@ public class PresentationService : IDisposable
 
     private void ClearCache()
     {
-        foreach (var img in _thumbnailCache.Values)
+        lock (_thumbLock)
         {
-            try { img.Dispose(); } catch { }
-        }
-        _thumbnailCache.Clear();
-    }
-
-    private void CleanupTemp()
-    {
-        ClearCache();
-        if (!string.IsNullOrEmpty(_tempDir) && Directory.Exists(_tempDir))
-        {
-            try { Directory.Delete(_tempDir, true); } catch { }
-            _tempDir = null;
+            foreach (var img in _thumbnailCache.Values)
+            {
+                try { img.Dispose(); } catch { }
+            }
+            _thumbnailCache.Clear();
         }
     }
 
     public void Dispose()
     {
-        CleanupTemp();
+        ClearCache();
     }
 }

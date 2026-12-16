@@ -6,3 +6,7 @@
 queue.json
 master.json
 *.log
+cache/
+projects/
+publish/
+*.smpack

@@ -7,7 +7,8 @@ public class BackgroundAudioEngine : IDisposable
 {
     private WaveOutEvent? _output;
     private AudioFileReader? _reader;
-    private Thread? _monitorThread;
+    private SoftLimiterSampleProvider? _gainProvider;
+    private readonly Thread _monitorThread;
     private readonly CancellationTokenSource _cts = new();
     private readonly object _lock = new();
     private List<BgTrackItem> _tracks = new();
@@ -16,6 +17,7 @@ public class BackgroundAudioEngine : IDisposable
     private bool _manuallyStopping;
     private float _volume = 0.5f;
     private int _deviceId = -1;
+    private long _trackGeneration = 0;
 
     public BackgroundAudioEngine()
     {
@@ -40,16 +42,16 @@ public class BackgroundAudioEngine : IDisposable
                 try
                 {
                     _output.Stop();
-                    _output.PlaybackStopped -= OnOutputPlaybackStopped;
                     _output.Dispose();
                     _output = null;
-                    EnsureOutputCreated();
-                    if (_reader != null)
+                    var output = EnsureOutputCreated();
+                    if (_gainProvider != null)
                     {
-                        _output!.Init(_reader);
+                        output.Init(_gainProvider);
+                        output.Volume = _volume;
                         if (wasPlaying)
                         {
-                            _output.Play();
+                            output.Play();
                             _isPlaying = true;
                         }
                     }
@@ -63,6 +65,7 @@ public class BackgroundAudioEngine : IDisposable
     }
 
     public bool IsPlaying => _isPlaying;
+
     public double Volume
     {
         get => _volume;
@@ -71,7 +74,7 @@ public class BackgroundAudioEngine : IDisposable
             _volume = (float)Math.Clamp(value, 0, 1);
             lock (_lock)
             {
-                if (_reader != null) _reader.Volume = _volume;
+                if (_output != null) _output.Volume = _volume;
             }
         }
     }
@@ -115,6 +118,8 @@ public class BackgroundAudioEngine : IDisposable
         lock (_lock)
         {
             _tracks = tracks;
+            if (_currentIndex >= _tracks.Count)
+                _currentIndex = _tracks.Count - 1;
         }
         OnTrackChanged?.Invoke();
     }
@@ -129,44 +134,62 @@ public class BackgroundAudioEngine : IDisposable
         }
     }
 
-    private void EnsureOutputCreated()
+    private WaveOutEvent EnsureOutputCreated()
     {
         if (_output == null)
         {
-            _output = new WaveOutEvent();
-            if (_deviceId >= 0) _output.DeviceNumber = _deviceId;
-            _output.PlaybackStopped += OnOutputPlaybackStopped;
+            _output = new WaveOutEvent { DesiredLatency = 120 };
+            if (_deviceId >= 0 && _deviceId < WaveOut.DeviceCount)
+                _output.DeviceNumber = _deviceId;
         }
+        return _output;
     }
 
     private void PlayCurrentInternal()
     {
-        if (_currentIndex < 0 || _currentIndex >= _tracks.Count) return;
-        var track = _tracks[_currentIndex];
-        if (!File.Exists(track.FilePath)) return;
+        if (_tracks.Count == 0) return;
+        for (int attempt = 0; attempt < _tracks.Count; attempt++)
+        {
+            int idx = (_currentIndex + attempt) % _tracks.Count;
+            var track = _tracks[idx];
+            if (!File.Exists(track.FilePath)) continue;
+            _currentIndex = idx;
 
-        _manuallyStopping = true;
-        try
-        {
-            _output?.Stop();
-            _reader?.Dispose();
-            _reader = new AudioFileReader(track.FilePath) { Volume = _volume };
-            EnsureOutputCreated();
-            _output!.Init(_reader);
-            _output.Play();
-            _isPlaying = true;
-        }
-        catch
-        {
-            _isPlaying = false;
-        }
-        finally
-        {
-            _manuallyStopping = false;
-        }
+            _manuallyStopping = true;
+            try
+            {
+                _trackGeneration++;
+                _output?.Stop();
+                _output?.Dispose();
+                _output = null;
+                _reader?.Dispose();
 
-        OnStarted?.Invoke();
-        OnTrackChanged?.Invoke();
+                _reader = new AudioFileReader(track.FilePath) { Volume = 1.0f };
+                var total = _reader.TotalTime.TotalSeconds;
+                var start = Math.Clamp(track.TrimStartSeconds, 0, Math.Max(0, total - 0.1));
+                if (start > 0)
+                    _reader.CurrentTime = TimeSpan.FromSeconds(start);
+
+                _gainProvider = new SoftLimiterSampleProvider(_reader, (float)Math.Clamp(track.Volume, 0.25, 2.0));
+                var output = EnsureOutputCreated();
+                output.Init(_gainProvider);
+                output.Volume = _volume;
+                output.Play();
+                _isPlaying = true;
+            }
+            catch
+            {
+                _isPlaying = false;
+            }
+            finally
+            {
+                _manuallyStopping = false;
+            }
+
+            OnStarted?.Invoke();
+            OnTrackChanged?.Invoke();
+            return;
+        }
     }
 
     public void Pause()
@@ -193,9 +216,9 @@ public class BackgroundAudioEngine : IDisposable
     {
         lock (_lock)
         {
-            if (_output == null || _isPlaying) return;
+            if (_tracks.Count == 0 || _isPlaying) return;
 
-            if (_reader != null)
+            if (_reader != null && _output != null)
             {
                 _output.Play();
                 _isPlaying = true;
@@ -203,8 +226,7 @@ public class BackgroundAudioEngine : IDisposable
             }
             else
             {
-                _currentIndex++;
-                if (_currentIndex >= _tracks.Count)
+                if (_currentIndex < 0 || _currentIndex >= _tracks.Count)
                     _currentIndex = 0;
                 PlayCurrentInternal();
             }
@@ -218,9 +240,13 @@ public class BackgroundAudioEngine : IDisposable
             _manuallyStopping = true;
             try
             {
+                _trackGeneration++;
                 _output?.Stop();
+                _output?.Dispose();
+                _output = null;
                 _reader?.Dispose();
                 _reader = null;
+                _gainProvider = null;
                 _currentIndex = -1;
                 _isPlaying = false;
             }
@@ -237,10 +263,13 @@ public class BackgroundAudioEngine : IDisposable
     {
         lock (_lock)
         {
-            if (_reader != null)
+            if (_reader != null && _currentIndex >= 0 && _currentIndex < _tracks.Count)
             {
-                _reader.CurrentTime = TimeSpan.FromSeconds(
-                    Math.Clamp(positionSeconds, 0, _reader.TotalTime.TotalSeconds));
+                var track = _tracks[_currentIndex];
+                var total = _reader.TotalTime.TotalSeconds;
+                var min = Math.Clamp(track.TrimStartSeconds, 0, total);
+                var max = track.TrimEndSeconds.HasValue ? Math.Clamp(track.TrimEndSeconds.Value, min, total) : total;
+                _reader.CurrentTime = TimeSpan.FromSeconds(Math.Clamp(positionSeconds, min, max));
             }
         }
     }
@@ -250,9 +279,7 @@ public class BackgroundAudioEngine : IDisposable
         lock (_lock)
         {
             if (_tracks.Count == 0) return;
-            _currentIndex++;
-            if (_currentIndex >= _tracks.Count)
-                _currentIndex = 0;
+            _currentIndex = (_currentIndex + 1) % _tracks.Count;
             PlayCurrentInternal();
         }
     }
@@ -269,51 +296,30 @@ public class BackgroundAudioEngine : IDisposable
         }
     }
 
-    private void AdvanceNextInternal()
-    {
-        if (_tracks.Count == 0) return;
-        _currentIndex++;
-        if (_currentIndex >= _tracks.Count)
-            _currentIndex = 0;
-        PlayCurrentInternal();
-    }
-
-    private void OnOutputPlaybackStopped(object? sender, StoppedEventArgs e)
-    {
-        lock (_lock)
-        {
-            if (!_isPlaying || _manuallyStopping) return;
-            AdvanceNextInternal();
-        }
-    }
-
     private void MonitorLoop(CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
-            Thread.Sleep(200);
+            Thread.Sleep(150);
             lock (_lock)
             {
                 if (!_isPlaying || _manuallyStopping || _reader == null || _output == null) continue;
+                if (_currentIndex < 0 || _currentIndex >= _tracks.Count) continue;
 
-                bool isEnded = false;
-                if (_output.PlaybackState == PlaybackState.Stopped)
-                {
-                    isEnded = true;
-                }
-                else if (_reader.TotalTime > TimeSpan.Zero &&
-                         _reader.CurrentTime >= _reader.TotalTime - TimeSpan.FromMilliseconds(300))
-                {
-                    isEnded = true;
-                }
-                else if (_reader.Length > 0 && _reader.Position >= _reader.Length - 4096)
-                {
-                    isEnded = true;
-                }
+                var track = _tracks[_currentIndex];
+                var total = _reader.TotalTime.TotalSeconds;
+                var effectiveEnd = track.TrimEndSeconds.HasValue
+                    ? Math.Clamp(track.TrimEndSeconds.Value, track.TrimStartSeconds + 0.05, total)
+                    : total;
+
+                bool isEnded = _output.PlaybackState == PlaybackState.Stopped
+                    || (_reader.TotalTime > TimeSpan.Zero && _reader.CurrentTime.TotalSeconds >= effectiveEnd - 0.15)
+                    || (!track.TrimEndSeconds.HasValue && _reader.Length > 0 && _reader.Position >= _reader.Length - 4096);
 
                 if (isEnded)
                 {
-                    AdvanceNextInternal();
+                    _currentIndex = (_currentIndex + 1) % _tracks.Count;
+                    PlayCurrentInternal();
                 }
             }
         }
@@ -325,15 +331,12 @@ public class BackgroundAudioEngine : IDisposable
         lock (_lock)
         {
             _manuallyStopping = true;
-            if (_output != null)
-            {
-                _output.PlaybackStopped -= OnOutputPlaybackStopped;
-                _output.Stop();
-                _output.Dispose();
-                _output = null;
-            }
-            _reader?.Dispose();
+            try { _output?.Stop(); } catch { }
+            try { _output?.Dispose(); } catch { }
+            _output = null;
+            try { _reader?.Dispose(); } catch { }
             _reader = null;
+            _gainProvider = null;
         }
     }
 }

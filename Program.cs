@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using SoundMinimum.Forms;
+using SoundMinimum.Services;
 
 namespace SoundMinimum;
 
@@ -16,7 +17,7 @@ static class Program
         Trace.Listeners.Clear();
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (s, e) =>
+        Application.ThreadException += (_, e) =>
         {
             try
             {
@@ -25,7 +26,7 @@ static class Program
             catch { }
         };
 
-        AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             try
             {
@@ -34,7 +35,7 @@ static class Program
             catch { }
         };
 
-        TaskScheduler.UnobservedTaskException += (s, e) =>
+        TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             try
             {
@@ -49,10 +50,14 @@ static class Program
             File.AppendAllText(logFile, $"[START] {DateTime.Now}\n");
             ApplicationConfiguration.Initialize();
             File.AppendAllText(logFile, "[INIT] AppConfig done\n");
-            Loc.Load(Path.Combine(basePath, "lang.json"));
-            File.AppendAllText(logFile, "[LOC] Loc loaded\n");
-            var files = args.Where(a => File.Exists(a)).ToArray();
-            var form = new MainForm(files);
+
+            var masterPath = Path.Combine(basePath, "master.json");
+            var master = new MasterSettingsService(masterPath);
+            Loc.LoadLanguage(basePath, master.Settings.Language);
+            File.AppendAllText(logFile, $"[LOC] Loc loaded ({Loc.CurrentLanguage})\n");
+
+            var files = args.Where(File.Exists).ToArray();
+            var form = new MainForm(master, files);
             File.AppendAllText(logFile, "[FORM] MainForm created\n");
             Application.Run(form);
             File.AppendAllText(logFile, "[EXIT] Clean exit\n");

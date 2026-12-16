@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using SoundMinimum.Models;
@@ -6,36 +7,53 @@ namespace SoundMinimum.Audio;
 
 public class AudioEngine : IDisposable
 {
-    private WaveOutEvent? _output;
-    private AudioFileReader? _readerA;
-    private AudioFileReader? _readerB;
-    private MixingSampleProvider? _mixer;
-    private Thread? _fadeThread;
-    private Thread? _monitorThread;
-    private CancellationTokenSource? _cts;
-    private readonly object _lock = new();
-    private bool _loop;
-    private float _volumeA = 1f, _volumeB;
-    private int _deviceId = -1;
-    private double _masterVol = 1.0;
-    private double _currentFadeDuration = 0.0;
-    private double _currentFadeProgress = 0.0;
-    private List<int> _slaveDeviceIds = new();
+    private class TrackSlot
+    {
+        public AudioFileReader Reader = null!;
+        public SoftLimiterSampleProvider Gain = null!;
+        public VolumeSampleProvider Fade = null!;
+        public ISampleProvider MixerInput = null!;
+        public string FilePath = "";
+        public bool Loop;
+        public double TrimStart;
+        public double? TrimEnd;
+        public double EffectiveEnd => TrimEnd.HasValue
+            ? Math.Clamp(TrimEnd.Value, TrimStart + 0.05, Reader.TotalTime.TotalSeconds)
+            : Reader.TotalTime.TotalSeconds;
+    }
 
     private class SlaveOutput
     {
         public WaveOutEvent Output = null!;
         public AudioFileReader Reader = null!;
+        public SoftLimiterSampleProvider Gain = null!;
     }
 
-    private List<SlaveOutput> _slaves = new();
+    private WaveOutEvent? _output;
+    private MixingSampleProvider? _mixer;
+    private TrackSlot? _slotA;
+    private TrackSlot? _slotB;
+    private Thread? _fadeThread;
+    private Thread? _monitorThread;
+    private CancellationTokenSource? _fadeCts;
+    private CancellationTokenSource? _monitorCts;
+    private readonly object _lock = new();
+    private int _deviceId = -1;
+    private double _masterVol = 1.0;
+    private double _currentFadeDuration;
+    private double _currentFadeProgress;
+    private List<int> _slaveDeviceIds = new();
+    private readonly List<SlaveOutput> _slaves = new();
 
     public PlayerState State { get; private set; } = PlayerState.Stopped;
-    public double CurrentPosition => _readerA?.CurrentTime.TotalSeconds ?? 0;
-    public double TotalDuration => _readerA?.TotalTime.TotalSeconds ?? 0;
-    public string CurrentFile { get; private set; } = "";
+    public double CurrentPosition => _slotA?.Reader.CurrentTime.TotalSeconds ?? 0;
+    public double TotalDuration => _slotA?.Reader.TotalTime.TotalSeconds ?? 0;
+    public double TrimStart => _slotA?.TrimStart ?? 0;
+    public double EffectiveEnd => _slotA?.EffectiveEnd ?? TotalDuration;
+    public string CurrentFile => _slotA?.FilePath ?? "";
     public double CurrentFadeDuration => _currentFadeDuration;
     public double CurrentFadeProgress => _currentFadeProgress;
+
     public double MasterVolume
     {
         get => _masterVol;
@@ -64,8 +82,13 @@ public class AudioEngine : IDisposable
         {
             if (string.IsNullOrEmpty(name)) continue;
             for (int i = 0; i < WaveOut.DeviceCount; i++)
+            {
                 if (WaveOut.GetCapabilities(i).ProductName == name)
+                {
                     ids.Add(i);
+                    break;
+                }
+            }
         }
 
         lock (_lock)
@@ -75,14 +98,23 @@ public class AudioEngine : IDisposable
 
             var wasPlaying = State == PlayerState.Playing;
             var pos = CurrentPosition;
-            var file = CurrentFile;
+            var slot = _slotA;
 
             DestroySlaves();
 
-            if (wasPlaying && !string.IsNullOrEmpty(file))
+            if (wasPlaying && slot != null && !string.IsNullOrEmpty(slot.FilePath))
             {
+                var tempItem = new PlaylistItem
+                {
+                    FilePath = slot.FilePath,
+                    Volume = slot.Gain.Gain,
+                    Loop = slot.Loop,
+                    Crossfade = false,
+                    TrimStartSeconds = slot.TrimStart,
+                    TrimEndSeconds = slot.TrimEnd
+                };
                 StopInternal();
-                PlayFileInternal(file, pos);
+                PlaySlotInternal(tempItem, pos);
             }
         }
     }
@@ -92,33 +124,52 @@ public class AudioEngine : IDisposable
         lock (_lock)
         {
             var duration = halfFade ? item.FadeDuration / 2.0 : item.FadeDuration;
-            if (item.Crossfade && duration > 0 &&
-                State == PlayerState.Playing && _readerA != null)
+            if (item.Crossfade && duration > 0.05 &&
+                (State == PlayerState.Playing || State == PlayerState.Fading) && _slotA != null && _mixer != null)
             {
                 StartCrossfade(item, duration);
                 return;
             }
 
-            _loop = item.Loop;
-            _volumeA = (float)item.Volume;
-            PlayFileInternal(item.FilePath, 0);
+            PlaySlotInternal(item, item.TrimStartSeconds);
         }
     }
 
-    private void PlayFileInternal(string filePath, double startPosition)
+    private TrackSlot CreateSlot(PlaylistItem item, double startPos, float fadeVol)
+    {
+        var reader = new AudioFileReader(item.FilePath) { Volume = 1.0f };
+        var total = reader.TotalTime.TotalSeconds;
+        var trimStart = Math.Clamp(item.TrimStartSeconds, 0, Math.Max(0, total - 0.1));
+        var seekPos = Math.Clamp(startPos, trimStart, Math.Max(trimStart, total - 0.05));
+        if (seekPos > 0)
+            reader.CurrentTime = TimeSpan.FromSeconds(seekPos);
+
+        var gain = new SoftLimiterSampleProvider(reader, (float)Math.Clamp(item.Volume, 0.25, 2.0));
+        var fade = new VolumeSampleProvider(gain) { Volume = fadeVol };
+        var mixerInput = ToMixFormat(fade);
+
+        return new TrackSlot
+        {
+            Reader = reader,
+            Gain = gain,
+            Fade = fade,
+            MixerInput = mixerInput,
+            FilePath = item.FilePath,
+            Loop = item.Loop,
+            TrimStart = trimStart,
+            TrimEnd = item.TrimEndSeconds
+        };
+    }
+
+    private void PlaySlotInternal(PlaylistItem item, double startPosition)
     {
         StopInternal();
-        DestroySlaves();
-        if (!File.Exists(filePath)) return;
+        if (!File.Exists(item.FilePath)) return;
 
-        CurrentFile = filePath;
-        _readerA = new AudioFileReader(filePath) { Volume = _volumeA };
-        if (startPosition > 0)
-            _readerA.CurrentTime = TimeSpan.FromSeconds(startPosition);
-
+        _slotA = CreateSlot(item, startPosition, 1.0f);
         InitMixerAndPlay();
+        CreateSlaves(_slotA);
         StartMonitor();
-        CreateSlaves(startPosition);
         State = PlayerState.Playing;
         OnTrackStarted?.Invoke();
     }
@@ -128,44 +179,47 @@ public class AudioEngine : IDisposable
         _output?.Stop();
         _output?.Dispose();
 
-        _output = new WaveOutEvent();
-        if (_deviceId >= 0) _output.DeviceNumber = _deviceId;
+        _output = new WaveOutEvent { DesiredLatency = 100 };
+        if (_deviceId >= 0 && _deviceId < WaveOut.DeviceCount)
+            _output.DeviceNumber = _deviceId;
 
         _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))
         {
             ReadFully = true
         };
 
-        if (_readerA != null)
-            _mixer.AddMixerInput(ToMixFormat(_readerA));
-        if (_readerB != null)
-            _mixer.AddMixerInput(ToMixFormat(_readerB));
+        if (_slotA != null)
+            _mixer.AddMixerInput(_slotA.MixerInput);
+        if (_slotB != null)
+            _mixer.AddMixerInput(_slotB.MixerInput);
 
         _output.Init(_mixer);
         _output.Volume = (float)_masterVol;
         _output.Play();
     }
 
-    private void CreateSlaves(double startPosition)
+    private void CreateSlaves(TrackSlot slot)
     {
         DestroySlaves();
-        if (string.IsNullOrEmpty(CurrentFile)) return;
+        if (string.IsNullOrEmpty(slot.FilePath) || !File.Exists(slot.FilePath)) return;
 
+        var startPos = slot.Reader.CurrentTime.TotalSeconds;
         foreach (var devId in _slaveDeviceIds)
         {
+            if (devId < 0 || devId >= WaveOut.DeviceCount) continue;
             try
             {
-                var reader = new AudioFileReader(CurrentFile) { Volume = _volumeA };
-                if (startPosition > 0)
-                    reader.CurrentTime = TimeSpan.FromSeconds(startPosition);
+                var reader = new AudioFileReader(slot.FilePath) { Volume = 1.0f };
+                if (startPos > 0)
+                    reader.CurrentTime = TimeSpan.FromSeconds(Math.Clamp(startPos, 0, reader.TotalTime.TotalSeconds));
 
-                var outDev = new WaveOutEvent { DeviceNumber = devId };
-                var conv = ToMixFormat(reader);
-                outDev.Init(conv);
+                var gain = new SoftLimiterSampleProvider(reader, slot.Gain.Gain);
+                var outDev = new WaveOutEvent { DeviceNumber = devId, DesiredLatency = 100 };
+                outDev.Init(ToMixFormat(gain));
                 outDev.Volume = (float)_masterVol;
                 outDev.Play();
 
-                _slaves.Add(new SlaveOutput { Output = outDev, Reader = reader });
+                _slaves.Add(new SlaveOutput { Output = outDev, Reader = reader, Gain = gain });
             }
             catch { }
         }
@@ -176,30 +230,29 @@ public class AudioEngine : IDisposable
         foreach (var s in _slaves)
         {
             try { s.Output.Stop(); } catch { }
-            s.Output.Dispose();
-            s.Reader.Dispose();
+            try { s.Output.Dispose(); } catch { }
+            try { s.Reader.Dispose(); } catch { }
         }
         _slaves.Clear();
     }
 
     private void SyncSlaves()
     {
-        if (_readerA == null || _slaves.Count == 0) return;
-        var pos = _readerA.CurrentTime;
+        if (_slotA == null || _slaves.Count == 0) return;
+        var pos = _slotA.Reader.CurrentTime;
         foreach (var s in _slaves)
         {
             try
             {
-                if (Math.Abs((s.Reader.CurrentTime - pos).TotalMilliseconds) > 100)
+                if (Math.Abs((s.Reader.CurrentTime - pos).TotalMilliseconds) > 80)
                     s.Reader.CurrentTime = pos;
             }
             catch { }
         }
     }
 
-    private ISampleProvider ToMixFormat(AudioFileReader reader)
+    private static ISampleProvider ToMixFormat(ISampleProvider p)
     {
-        ISampleProvider p = reader;
         if (p.WaveFormat.Channels == 1)
             p = new MonoToStereoSampleProvider(p);
         if (p.WaveFormat.SampleRate != 44100)
@@ -211,105 +264,119 @@ public class AudioEngine : IDisposable
     {
         if (!File.Exists(nextItem.FilePath)) return;
 
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        var token = _cts.Token;
+        _fadeCts?.Cancel();
+        _fadeCts = new CancellationTokenSource();
+        var token = _fadeCts.Token;
 
-        _readerB = new AudioFileReader(nextItem.FilePath) { Volume = 0f };
-        _volumeB = 0f;
-        _volumeA = (float)nextItem.Volume;
+        // Clean up any previous B slot if user skipped rapidly during a fade
+        if (_slotB != null)
+        {
+            try { _mixer?.RemoveMixerInput(_slotB.MixerInput); } catch { }
+            try { _slotB.Reader.Dispose(); } catch { }
+            _slotB = null;
+        }
+
+        _slotB = CreateSlot(nextItem, nextItem.TrimStartSeconds, 0.0f);
+        _mixer?.AddMixerInput(_slotB.MixerInput);
+
         _currentFadeDuration = duration;
-
-        CurrentFile = nextItem.FilePath;
-        _loop = nextItem.Loop;
-
-        _mixer?.AddMixerInput(ToMixFormat(_readerB));
-        State = PlayerState.Fading;
         _currentFadeProgress = 0.0;
+        State = PlayerState.Fading;
 
         _fadeThread = new Thread(() =>
         {
-            var steps = (int)(duration * 50);
-            for (int i = 0; i <= steps; i++)
+            var sw = Stopwatch.StartNew();
+            var durationMs = duration * 1000.0;
+
+            while (!token.IsCancellationRequested)
             {
-                if (token.IsCancellationRequested) return;
-                var progress = (double)i / steps;
+                var progress = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
                 _currentFadeProgress = progress;
+
+                // Equal-power crossfade curve
+                var fadeOut = (float)Math.Cos(progress * Math.PI * 0.5);
+                var fadeIn = (float)Math.Sin(progress * Math.PI * 0.5);
+
                 lock (_lock)
                 {
-                    if (_readerA != null) _readerA.Volume = (float)(_volumeA * (1.0 - progress));
-                    if (_readerB != null) _readerB.Volume = (float)(_volumeB + progress * (_volumeA - _volumeB));
+                    if (_slotA != null) _slotA.Fade.Volume = fadeOut;
+                    if (_slotB != null) _slotB.Fade.Volume = fadeIn;
                 }
-                Thread.Sleep(20);
+
+                if (progress >= 1.0) break;
+                Thread.Sleep(16);
             }
 
-            if (!token.IsCancellationRequested)
+            if (token.IsCancellationRequested) return;
+
+            lock (_lock)
             {
-                lock (_lock)
+                if (_slotA != null)
                 {
-                    if (_readerA != null)
-                    {
-                        _mixer?.RemoveMixerInput(_readerA);
-                        _readerA.Dispose();
-                    }
-                    _readerA = _readerB;
-                    _readerB = null;
-                    _volumeB = 0;
-                    _currentFadeDuration = 0;
-                    _currentFadeProgress = 0.0;
-                    State = PlayerState.Playing;
+                    try { _mixer?.RemoveMixerInput(_slotA.MixerInput); } catch { }
+                    try { _slotA.Reader.Dispose(); } catch { }
                 }
-                // Recreate slaves with new track
-                lock (_lock) { CreateSlaves(0); }
-                StartMonitor();
-                OnTrackStarted?.Invoke();
+                _slotA = _slotB;
+                _slotB = null;
+                if (_slotA != null)
+                    _slotA.Fade.Volume = 1.0f;
+
+                _currentFadeDuration = 0;
+                _currentFadeProgress = 0.0;
+                State = _slotA != null ? PlayerState.Playing : PlayerState.Stopped;
+
+                if (_slotA != null)
+                    CreateSlaves(_slotA);
             }
+
+            OnTrackStarted?.Invoke();
         })
-        { IsBackground = true };
+        { IsBackground = true, Name = "AudioCrossfade" };
         _fadeThread.Start();
     }
 
-    public void Stop()
+    public void Stop(int softFadeMs = 0)
     {
-        lock (_lock) { StopInternal(); _currentFadeDuration = 0; _currentFadeProgress = 0.0; }
+        if (softFadeMs > 0 && (State == PlayerState.Playing || State == PlayerState.Fading) && _slotA != null)
+        {
+            FadeOutAndExecute(softFadeMs, () =>
+            {
+                lock (_lock) { StopInternal(); }
+                OnAllStopped?.Invoke();
+            });
+            return;
+        }
+
+        lock (_lock) { StopInternal(); }
         OnAllStopped?.Invoke();
     }
 
-    private void StopInternal()
+    public void Pause(int softFadeMs = 0)
     {
-        _cts?.Cancel();
-        _fadeThread = null;
-        try { _output?.Stop(); } catch { }
-
-        if (_mixer != null)
-        {
-            try
-            {
-                if (_readerA != null) _mixer.RemoveMixerInput(_readerA);
-                if (_readerB != null) _mixer.RemoveMixerInput(_readerB);
-            }
-            catch { }
-        }
-
-        _readerA?.Dispose();
-        _readerB?.Dispose();
-        _readerA = null;
-        _readerB = null;
-        _mixer = null;
-        DestroySlaves();
-        CurrentFile = "";
-        State = PlayerState.Stopped;
-        _currentFadeDuration = 0;
-        _currentFadeProgress = 0.0;
-    }
-
-    public void Pause()
-    {
-        bool nowPaused;
+        bool? nowPaused = null;
         lock (_lock)
         {
             if (State == PlayerState.Playing || State == PlayerState.Fading)
             {
+                if (softFadeMs > 0 && _slotA != null)
+                {
+                    FadeOutAndExecute(softFadeMs, () =>
+                    {
+                        lock (_lock)
+                        {
+                            if (State == PlayerState.Playing || State == PlayerState.Fading)
+                            {
+                                _output?.Pause();
+                                foreach (var s in _slaves) s.Output.Pause();
+                                if (_slotA != null) _slotA.Fade.Volume = 1.0f;
+                                State = PlayerState.Paused;
+                            }
+                        }
+                        OnPauseChanged?.Invoke(true);
+                    });
+                    return;
+                }
+
                 _output?.Pause();
                 foreach (var s in _slaves) s.Output.Pause();
                 State = PlayerState.Paused;
@@ -317,107 +384,188 @@ public class AudioEngine : IDisposable
             }
             else if (State == PlayerState.Paused)
             {
+                if (_slotA != null) _slotA.Fade.Volume = 1.0f;
                 _output?.Play();
                 foreach (var s in _slaves) s.Output.Play();
                 State = PlayerState.Playing;
                 nowPaused = false;
             }
-            else return;
         }
-        OnPauseChanged?.Invoke(nowPaused);
+
+        if (nowPaused.HasValue)
+            OnPauseChanged?.Invoke(nowPaused.Value);
+    }
+
+    private void FadeOutAndExecute(int fadeMs, Action onComplete)
+    {
+        _fadeCts?.Cancel();
+        _fadeCts = new CancellationTokenSource();
+        var token = _fadeCts.Token;
+
+        new Thread(() =>
+        {
+            var sw = Stopwatch.StartNew();
+            float startA = 1.0f;
+            float startB = 0.0f;
+            lock (_lock)
+            {
+                if (_slotA != null) startA = _slotA.Fade.Volume;
+                if (_slotB != null) startB = _slotB.Fade.Volume;
+            }
+
+            while (!token.IsCancellationRequested)
+            {
+                double p = Math.Clamp(sw.Elapsed.TotalMilliseconds / fadeMs, 0.0, 1.0);
+                lock (_lock)
+                {
+                    if (_slotA != null) _slotA.Fade.Volume = startA * (float)(1.0 - p);
+                    if (_slotB != null) _slotB.Fade.Volume = startB * (float)(1.0 - p);
+                }
+                if (p >= 1.0) break;
+                Thread.Sleep(15);
+            }
+
+            if (!token.IsCancellationRequested)
+                onComplete();
+        })
+        { IsBackground = true }.Start();
+    }
+
+    private void StopInternal()
+    {
+        _fadeCts?.Cancel();
+        _monitorCts?.Cancel();
+        _fadeThread = null;
+        _monitorThread = null;
+
+        try { _output?.Stop(); } catch { }
+
+        if (_mixer != null)
+        {
+            try
+            {
+                if (_slotA != null) _mixer.RemoveMixerInput(_slotA.MixerInput);
+                if (_slotB != null) _mixer.RemoveMixerInput(_slotB.MixerInput);
+            }
+            catch { }
+        }
+
+        try { _slotA?.Reader.Dispose(); } catch { }
+        try { _slotB?.Reader.Dispose(); } catch { }
+        _slotA = null;
+        _slotB = null;
+
+        try { _output?.Dispose(); } catch { }
+        _output = null;
+        _mixer = null;
+
+        DestroySlaves();
+        State = PlayerState.Stopped;
+        _currentFadeDuration = 0;
+        _currentFadeProgress = 0.0;
     }
 
     public void SetVolume(double volume)
     {
+        float g = (float)Math.Clamp(volume, 0.25, 2.0);
         lock (_lock)
         {
-            _volumeA = (float)Math.Clamp(volume, 0, 1);
-            if (_readerA != null) _readerA.Volume = _volumeA;
+            if (_slotA != null) _slotA.Gain.Gain = g;
             foreach (var s in _slaves)
-                s.Reader.Volume = _volumeA;
+                s.Gain.Gain = g;
         }
     }
 
     public void SetLoop(bool loop)
     {
-        lock (_lock) { _loop = loop; }
+        lock (_lock)
+        {
+            if (_slotA != null) _slotA.Loop = loop;
+        }
+    }
+
+    public void UpdateTrim(double trimStart, double? trimEnd)
+    {
+        lock (_lock)
+        {
+            if (_slotA == null) return;
+            var total = _slotA.Reader.TotalTime.TotalSeconds;
+            _slotA.TrimStart = Math.Clamp(trimStart, 0, Math.Max(0, total - 0.1));
+            _slotA.TrimEnd = trimEnd;
+        }
     }
 
     public void Seek(double positionSeconds)
     {
         lock (_lock)
         {
-            if (_readerA != null)
-                _readerA.CurrentTime = TimeSpan.FromSeconds(
-                    Math.Clamp(positionSeconds, 0, _readerA.TotalTime.TotalSeconds));
+            if (_slotA == null) return;
+            var target = Math.Clamp(positionSeconds, _slotA.TrimStart, Math.Max(_slotA.TrimStart, _slotA.EffectiveEnd - 0.05));
+            _slotA.Reader.CurrentTime = TimeSpan.FromSeconds(target);
             SyncSlaves();
         }
     }
 
     private void StartMonitor()
     {
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        var token = _cts.Token;
+        _monitorCts?.Cancel();
+        _monitorCts = new CancellationTokenSource();
+        var token = _monitorCts.Token;
 
         _monitorThread = new Thread(() =>
         {
             while (!token.IsCancellationRequested)
             {
                 Thread.Sleep(50);
+                bool ended = false;
+                double pos = 0;
+
                 lock (_lock)
                 {
-                    if (_readerA == null) continue;
+                    if (_slotA == null || _slotA.Reader == null) continue;
+                    pos = _slotA.Reader.CurrentTime.TotalSeconds;
+
                     if (State == PlayerState.Playing)
-                        OnPositionUpdated?.Invoke(CurrentPosition);
-
-                    var nearEnd = _readerA.CurrentTime >= _readerA.TotalTime - TimeSpan.FromMilliseconds(200);
-                    if (!nearEnd && _readerA.Position >= _readerA.Length - 4096)
-                        nearEnd = true;
-
-                    if (nearEnd)
                     {
-                        if (_loop)
+                        var endSec = _slotA.EffectiveEnd;
+                        var nearTrimEnd = pos >= endSec - 0.08;
+                        var nearBytesEnd = !_slotA.TrimEnd.HasValue && _slotA.Reader.Position >= _slotA.Reader.Length - 4096;
+
+                        if (nearTrimEnd || nearBytesEnd)
                         {
-                            var file = CurrentFile;
-                            var vol = _volumeA;
-                            _output?.Stop();
-                            _readerA?.Dispose();
-                            _readerA = new AudioFileReader(file) { Volume = vol };
-                            _output?.Init(_readerA);
-                            _output?.Play();
-                            // Recreate slaves with new track
-                            CreateSlaves(0);
-                        }
-                        else
-                        {
-                            State = PlayerState.Stopped;
-                            OnTrackEnded?.Invoke();
-                            return;
+                            if (_slotA.Loop)
+                            {
+                                _slotA.Reader.CurrentTime = TimeSpan.FromSeconds(_slotA.TrimStart);
+                                SyncSlaves();
+                            }
+                            else
+                            {
+                                State = PlayerState.Stopped;
+                                ended = true;
+                            }
                         }
                     }
                 }
+
+                if (State == PlayerState.Playing)
+                    OnPositionUpdated?.Invoke(pos);
+
+                if (ended)
+                {
+                    OnTrackEnded?.Invoke();
+                    return;
+                }
             }
         })
-        { IsBackground = true };
+        { IsBackground = true, Name = "AudioMonitor" };
         _monitorThread.Start();
-    }
-
-    private void RecreateOutput()
-    {
-        _output?.Stop();
-        _output?.Dispose();
-        _output = new WaveOutEvent();
-        if (_deviceId >= 0) _output.DeviceNumber = _deviceId;
     }
 
     public void Dispose()
     {
-        _cts?.Cancel();
-        DestroySlaves();
-        _output?.Stop();
-        _output?.Dispose();
-        _readerA?.Dispose();
-        _readerB?.Dispose();
+        lock (_lock)
+        {
+            StopInternal();
+        }
     }
 }

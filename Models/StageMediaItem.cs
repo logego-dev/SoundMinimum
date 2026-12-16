@@ -13,11 +13,16 @@ public enum StageMediaType
 public class StageMediaItem
 {
     public string FilePath { get; set; } = "";
+    public string OriginalFilePath { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public StageMediaType Type { get; set; } = StageMediaType.Image;
     public bool Loop { get; set; } = true; // Auto-loop toggle for video
     public int CurrentSlide { get; set; } = 0;
     public int SlideCount { get; set; } = 1;
+    public double TrimStartSeconds { get; set; } = 0.0;
+    public double? TrimEndSeconds { get; set; } = null;
+
+    public bool HasTrim => TrimStartSeconds > 0.01 || TrimEndSeconds.HasValue;
 
     public string TypeBadge => Type switch
     {
