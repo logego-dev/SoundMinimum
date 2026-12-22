@@ -12,6 +12,19 @@ public partial class MainForm
         if (_volPopup != null && !_volPopup.Bounds.Contains(e.Location))
             CloseVolumePopup();
 
+        if (e.Button == MouseButtons.Right && TitleRect.Contains(e.Location))
+        {
+            var (tabs, _, _, _, _) = GetProfileBarLayout();
+            foreach (var (pIdx, rect) in tabs)
+            {
+                if (rect.Contains(e.Location))
+                {
+                    ShowProfileContextMenu(pIdx, e.Location);
+                    return;
+                }
+            }
+        }
+
         if (e.Button == MouseButtons.Right && PlaylistRect.Contains(e.Location))
         {
             int idx = GetRowAt(e.Y);
@@ -41,10 +54,10 @@ public partial class MainForm
         }
 
         // Progress bar seek (works for both audio and paused/playing priority video)
-        if (NowPlayingRect.Contains(e.Location) && _playingIndex >= 0 && _playingIndex < _playlist.Count)
+        if (NowPlayingRect.Contains(e.Location) && ActivePlayingTrack != null)
         {
-            var t = _playlist.Tracks[_playingIndex];
-            bool isVid = t.IsVideo && _stageDisplay.IsPriorityVideoActive;
+            var t = ActivePlayingTrack;
+            bool isVid = t.PlayAsVideo && _stageDisplay.IsPriorityVideoActive;
             double totDur = isVid ? _stageDisplay.PriorityVideoDuration : _audio.TotalDuration;
             if (totDur > 0)
             {
@@ -125,10 +138,10 @@ public partial class MainForm
             return;
         }
 
-        if (_dragMainProgress && _playingIndex >= 0 && _playingIndex < _playlist.Count)
+        if (_dragMainProgress && ActivePlayingTrack != null)
         {
-            var t = _playlist.Tracks[_playingIndex];
-            bool isVid = t.IsVideo && _stageDisplay.IsPriorityVideoActive;
+            var t = ActivePlayingTrack;
+            bool isVid = t.PlayAsVideo && _stageDisplay.IsPriorityVideoActive;
             double totDur = isVid ? _stageDisplay.PriorityVideoDuration : _audio.TotalDuration;
             if (totDur > 0)
                 SeekMainFromX(e.X, GetMainProgressRect(), isVid, totDur);
@@ -191,6 +204,8 @@ public partial class MainForm
             _master.Settings.Stage.SplitterPosition = _splitterX;
             _master.Save();
         }
+
+        _justFinishedDrag = _isReorderingPlaylist || _isReorderingStage;
 
         if (_isReorderingPlaylist && _dragPlaylistIndex >= 0 && _dragPlaylistTarget >= 0)
         {
@@ -255,8 +270,9 @@ public partial class MainForm
     private void UpdateMasterVolumeFromX(int mouseX, Rectangle mvolR)
     {
         _audio.MasterVolume = Math.Clamp((double)(mouseX - mvolR.X) / mvolR.Width, 0, 1);
-        if (_stageDisplay.IsPriorityVideoActive && _playingIndex >= 0 && _playingIndex < _playlist.Count)
-            _stageDisplay.SetPriorityVideoVolume(_playlist.Tracks[_playingIndex].Volume * _audio.MasterVolume);
+        var active = ActivePlayingTrack;
+        if (_stageDisplay.IsPriorityVideoActive && active != null)
+            _stageDisplay.SetPriorityVideoVolume(active.Volume * _audio.MasterVolume);
         Invalidate();
     }
 
@@ -275,12 +291,12 @@ public partial class MainForm
 
         if (TitleRect.Contains(e.Location))
         {
-            var tabs = GetProfileTabRects();
-            for (int i = 0; i < tabs.Length; i++)
+            var (tabs, _, _, _, _) = GetProfileBarLayout();
+            foreach (var (pIdx, rect) in tabs)
             {
-                if (tabs[i].Contains(e.Location))
+                if (rect.Contains(e.Location) && pIdx >= 0 && pIdx < _master.Settings.Profiles.Count)
                 {
-                    OpenSettings();
+                    RenameProfilePrompt(_master.Settings.Profiles[pIdx].Id);
                     return;
                 }
             }
@@ -309,6 +325,11 @@ public partial class MainForm
     {
         base.OnMouseClick(e);
         if (e.Button != MouseButtons.Left) return;
+        if (_justFinishedDrag)
+        {
+            _justFinishedDrag = false;
+            return;
+        }
 
         if (TitleRect.Contains(e.Location))
         {
@@ -323,12 +344,29 @@ public partial class MainForm
             if (minR.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
             if (setR.Contains(e.Location)) { OpenSettings(); return; }
 
-            var tabs = GetProfileTabRects();
-            for (int i = 0; i < tabs.Length; i++)
+            var (tabs, prevR, nextR, addR, _) = GetProfileBarLayout();
+            if (!prevR.IsEmpty && prevR.Contains(e.Location))
             {
-                if (tabs[i].Contains(e.Location))
+                _profileTabOffset = Math.Max(0, _profileTabOffset - 1);
+                Invalidate();
+                return;
+            }
+            if (!nextR.IsEmpty && nextR.Contains(e.Location))
+            {
+                _profileTabOffset = Math.Min(Math.Max(0, _master.Settings.Profiles.Count - Math.Max(1, tabs.Count)), _profileTabOffset + 1);
+                Invalidate();
+                return;
+            }
+            if (!addR.IsEmpty && addR.Contains(e.Location))
+            {
+                CreateNewProfile();
+                return;
+            }
+            foreach (var (pIdx, rect) in tabs)
+            {
+                if (rect.Contains(e.Location) && pIdx >= 0 && pIdx < _master.Settings.Profiles.Count)
                 {
-                    SwitchProfile(i + 1);
+                    SwitchProfile(_master.Settings.Profiles[pIdx].Id);
                     return;
                 }
             }
@@ -362,7 +400,19 @@ public partial class MainForm
             {
                 var col = GetColumnAt(e.X);
                 _playlist.SetCurrent(clicked);
-                if (col == 2)
+                if (col == 1 && _playlist.Tracks[clicked].IsVideo && GetVideoBadgeRect(clicked).Contains(e.Location))
+                {
+                    var tr = _playlist.Tracks[clicked];
+                    tr.AudioOnly = !tr.AudioOnly;
+                    if (clicked == _playingIndex)
+                    {
+                        if (_stageDisplay.IsPriorityVideoActive)
+                            _stageDisplay.StopPriorityVideo();
+                        PlayAt(clicked);
+                    }
+                    _playlist.NotifyChanged();
+                }
+                else if (col == 2)
                 {
                     var cellR = GetCellRect(clicked, 2);
                     OpenVolumePopup(clicked, cellR);
@@ -374,6 +424,10 @@ public partial class MainForm
                 else if (col == 7)
                 {
                     ToggleFavorite(clicked);
+                }
+                else if (col == 8)
+                {
+                    MoveTrackToTop(clicked);
                 }
                 else if (col >= 4 && col <= 6)
                 {
@@ -503,7 +557,9 @@ public partial class MainForm
     private int GetStageRowAt(int y, Rectangle contentRect)
     {
         int rowH = DarkTheme.S(38) + 4;
-        return (y - (contentRect.Y + 4 - _rightScrollOffset)) / rowH;
+        int startY = contentRect.Y + 4 - _rightScrollOffset + GetSharedStageSectionHeight();
+        if (y < startY) return -1;
+        return (y - startY) / rowH;
     }
 
     private void HandleRightPanelClick(Point p)
@@ -579,9 +635,34 @@ public partial class MainForm
         var contentRect = GetRightListContentRect();
         if (!contentRect.Contains(p)) return;
 
+        var shared = _master.Settings.StageFavorites;
+        int y = contentRect.Y + 4 - _rightScrollOffset;
+
+        if (shared.Count > 0)
+        {
+            y += DarkTheme.S(20);
+            int sRowH = DarkTheme.S(32);
+            for (int i = 0; i < shared.Count; i++)
+            {
+                var itemR = new Rectangle(contentRect.X, y, contentRect.Width, sRowH);
+                if (itemR.Contains(p))
+                {
+                    var unpinR = new Rectangle(itemR.Right - DarkTheme.S(26), y, DarkTheme.S(26), sRowH);
+                    if (unpinR.Contains(p))
+                    {
+                        ToggleStageFavorite(shared[i]);
+                        return;
+                    }
+                    ActivateSharedStageFavorite(shared[i]);
+                    return;
+                }
+                y += sRowH + 4;
+            }
+            y += DarkTheme.S(8);
+        }
+
         var items = _master.Settings.Stage.MediaItems;
         int activeIdx = _master.Settings.Stage.ActiveMediaIndex;
-        int y = contentRect.Y + 4 - _rightScrollOffset;
         int rowH = DarkTheme.S(38);
 
         for (int i = 0; i < items.Count; i++)
@@ -623,8 +704,8 @@ public partial class MainForm
                 }
                 else if (items[i].Type == StageMediaType.Image)
                 {
-                    int rx = itemR.Right - DarkTheme.S(22) - DarkTheme.S(24);
-                    var starR = new Rectangle(rx, y + DarkTheme.S(6), DarkTheme.S(24), DarkTheme.S(26));
+                    int starX = itemR.Right - DarkTheme.S(22) - DarkTheme.S(24);
+                    var starR = new Rectangle(starX, y + DarkTheme.S(6), DarkTheme.S(24), DarkTheme.S(26));
                     if (starR.Contains(p))
                     {
                         var resolved = _cache.ResolvePath(items[i].FilePath);
@@ -634,6 +715,14 @@ public partial class MainForm
                             _master.Settings.Stage.DefaultSlidePath = _cache.SetFavorite(resolved, true);
                         SyncActiveProfileFromRuntime();
                         Invalidate();
+                        return;
+                    }
+
+                    int favX = starX - DarkTheme.S(24);
+                    var favR = new Rectangle(favX, y + DarkTheme.S(6), DarkTheme.S(24), DarkTheme.S(26));
+                    if (favR.Contains(p))
+                    {
+                        ToggleStageFavorite(items[i]);
                         return;
                     }
                 }
@@ -771,6 +860,18 @@ public partial class MainForm
 
     private void OnMouseWheel(object? sender, MouseEventArgs e)
     {
+        if (TitleRect.Contains(e.Location))
+        {
+            var (tabs, prevR, _, _, _) = GetProfileBarLayout();
+            if (!prevR.IsEmpty && tabs.Count > 0)
+            {
+                int delta = e.Delta > 0 ? -1 : 1;
+                int maxOff = Math.Max(0, _master.Settings.Profiles.Count - tabs.Count);
+                _profileTabOffset = Math.Clamp(_profileTabOffset + delta, 0, maxOff);
+                Invalidate();
+            }
+            return;
+        }
         if (PlaylistRect.Contains(e.Location))
         {
             _scrollOffset -= e.Delta / 120 * RowHeight;
@@ -801,15 +902,15 @@ public partial class MainForm
             case Keys.Oemplus:
             case Keys.Add:
                 _audio.MasterVolume = Math.Min(1.0, _audio.MasterVolume + 0.05);
-                if (_stageDisplay.IsPriorityVideoActive && _playingIndex >= 0 && _playingIndex < _playlist.Count)
-                    _stageDisplay.SetPriorityVideoVolume(_playlist.Tracks[_playingIndex].Volume * _audio.MasterVolume);
+                if (_stageDisplay.IsPriorityVideoActive && ActivePlayingTrack != null)
+                    _stageDisplay.SetPriorityVideoVolume(ActivePlayingTrack.Volume * _audio.MasterVolume);
                 Invalidate();
                 break;
             case Keys.OemMinus:
             case Keys.Subtract:
                 _audio.MasterVolume = Math.Max(0, _audio.MasterVolume - 0.05);
-                if (_stageDisplay.IsPriorityVideoActive && _playingIndex >= 0 && _playingIndex < _playlist.Count)
-                    _stageDisplay.SetPriorityVideoVolume(_playlist.Tracks[_playingIndex].Volume * _audio.MasterVolume);
+                if (_stageDisplay.IsPriorityVideoActive && ActivePlayingTrack != null)
+                    _stageDisplay.SetPriorityVideoVolume(ActivePlayingTrack.Volume * _audio.MasterVolume);
                 Invalidate();
                 break;
             case Keys.Delete: RemoveSelected(); break;
@@ -823,10 +924,15 @@ public partial class MainForm
                 _stageDisplay.SetBlackout(!_stageDisplay.IsBlackout);
                 Invalidate();
                 break;
-            case Keys.D1 when e.Control: SwitchProfile(1); break;
-            case Keys.D2 when e.Control: SwitchProfile(2); break;
-            case Keys.D3 when e.Control: SwitchProfile(3); break;
-            case Keys.D4 when e.Control: SwitchProfile(4); break;
+            case Keys.D1 when e.Control: SwitchProfileByIndex(0); break;
+            case Keys.D2 when e.Control: SwitchProfileByIndex(1); break;
+            case Keys.D3 when e.Control: SwitchProfileByIndex(2); break;
+            case Keys.D4 when e.Control: SwitchProfileByIndex(3); break;
+            case Keys.D5 when e.Control: SwitchProfileByIndex(4); break;
+            case Keys.D6 when e.Control: SwitchProfileByIndex(5); break;
+            case Keys.D7 when e.Control: SwitchProfileByIndex(6); break;
+            case Keys.D8 when e.Control: SwitchProfileByIndex(7); break;
+            case Keys.D9 when e.Control: SwitchProfileByIndex(8); break;
             case Keys.PageDown:
                 if (_stageDisplay.IsPriorityVideoActive) { _stageDisplay.StopPriorityVideo(); _playingIndex = -1; CheckResumeBgAfterSound(); }
                 if (_presentation.NextSlide())
@@ -897,8 +1003,8 @@ public partial class MainForm
                     return;
                 }
 
-                var tabs = GetProfileTabRects();
-                if (tabs.Length > 0 && p.X >= tabs[0].Left && p.X <= tabs[^1].Right)
+                var (_, _, _, _, totalProfileArea) = GetProfileBarLayout();
+                if (!totalProfileArea.IsEmpty && totalProfileArea.Contains(p))
                 {
                     m.Result = (IntPtr)HTCLIENT;
                     return;

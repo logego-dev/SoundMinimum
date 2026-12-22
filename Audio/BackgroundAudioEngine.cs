@@ -13,6 +13,7 @@ public class BackgroundAudioEngine : IDisposable
     private readonly object _lock = new();
     private List<BgTrackItem> _tracks = new();
     private int _currentIndex = -1;
+    private string _playingTrackName = "";
     private bool _isPlaying;
     private bool _manuallyStopping;
     private float _volume = 0.5f;
@@ -79,8 +80,10 @@ public class BackgroundAudioEngine : IDisposable
         }
     }
 
-    public string CurrentTrack => _reader != null && _currentIndex >= 0 && _currentIndex < _tracks.Count
-        ? _tracks[_currentIndex].DisplayName : "";
+    public string CurrentTrack => !string.IsNullOrEmpty(_playingTrackName)
+        ? _playingTrackName
+        : (_reader != null && _currentIndex >= 0 && _currentIndex < _tracks.Count
+            ? _tracks[_currentIndex].DisplayName : "");
 
     public int CurrentIndex => _currentIndex;
     public double CurrentPosition => _reader?.CurrentTime.TotalSeconds ?? 0;
@@ -176,10 +179,12 @@ public class BackgroundAudioEngine : IDisposable
                 output.Volume = _volume;
                 output.Play();
                 _isPlaying = true;
+                _playingTrackName = track.DisplayName;
             }
             catch
             {
                 _isPlaying = false;
+                _playingTrackName = "";
             }
             finally
             {
@@ -248,6 +253,7 @@ public class BackgroundAudioEngine : IDisposable
                 _reader = null;
                 _gainProvider = null;
                 _currentIndex = -1;
+                _playingTrackName = "";
                 _isPlaying = false;
             }
             finally

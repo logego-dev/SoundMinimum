@@ -32,10 +32,12 @@ public partial class MainForm : Form
     private int _dragPlaylistTarget = -1;
     private Point _dragRowStart;
     private bool _isReorderingPlaylist;
+    private bool _justFinishedDrag;
 
     private int _dragStageIndex = -1;
     private int _dragStageTarget = -1;
     private bool _isReorderingStage;
+    private int _profileTabOffset = 0;
 
     // Inline Volume Popup (25% - 200%)
     private Panel? _volPopup;
@@ -44,6 +46,9 @@ public partial class MainForm : Form
     private int _volPopupTrackIndex = -1;
 
     private int _playingIndex = -1;
+    private PlaylistItem? _playingTrack;
+    private int _playingProfileId = -1;
+    private PlaylistItem? ActivePlayingTrack => (_playingIndex >= 0 && _playingIndex < _playlist.Count) ? _playlist.Tracks[_playingIndex] : _playingTrack;
     private int _scrollOffset = 0;
     private int _rightScrollOffset = 0;
     private int _slidePreviewScroll = 0;
@@ -211,12 +216,14 @@ public partial class MainForm : Form
             {
                 BeginInvoke(new Action(() =>
                 {
-                    if (_project.Current.AutoPlay)
+                    if (_project.Current.AutoPlay && _playingProfileId == _master.Settings.ActiveProfileId)
                     {
-                        var next = _playlist.GetNextIndex();
+                        int next = GetNextPlayIndex();
                         if (next >= 0) { PlayAt(next); Invalidate(); return; }
                     }
                     _playingIndex = -1;
+                    _playingTrack = null;
+                    _playingProfileId = -1;
                     CheckResumeBgAfterSound();
                     Invalidate();
                 }));
@@ -231,6 +238,8 @@ public partial class MainForm : Form
                 BeginInvoke(new Action(() =>
                 {
                     _playingIndex = -1;
+                    _playingTrack = null;
+                    _playingProfileId = -1;
                     CheckResumeBgAfterSound();
                     Invalidate();
                 }));
@@ -263,13 +272,15 @@ public partial class MainForm : Form
             {
                 BeginInvoke(new Action(() =>
                 {
-                    if (_project.Current.AutoPlay)
+                    if (_project.Current.AutoPlay && _playingProfileId == _master.Settings.ActiveProfileId)
                     {
-                        var next = _playlist.GetNextIndex();
+                        int next = GetNextPlayIndex();
                         if (next >= 0) { PlayAt(next); Invalidate(); return; }
                     }
                     _stageDisplay.StopPriorityVideo();
                     _playingIndex = -1;
+                    _playingTrack = null;
+                    _playingProfileId = -1;
                     CheckResumeBgAfterSound();
                     Invalidate();
                 }));
@@ -405,17 +416,18 @@ public partial class MainForm : Form
 
     private int[] GetPlaylistColumnWidths(int totalW)
     {
-        // #, Track, Vol, Trim, Loop, Xfd, Fade, Fav
+        // #, Track, Vol, Trim, Loop, Xfd, Fade, Fav, MoveTop
         int c0 = DarkTheme.S(26);
         int c2 = DarkTheme.S(52);
-        int c3 = DarkTheme.S(34);
-        int c4 = DarkTheme.S(44);
-        int c5 = DarkTheme.S(44);
-        int c6 = DarkTheme.S(40);
-        int c7 = DarkTheme.S(30);
-        int fixedW = c0 + c2 + c3 + c4 + c5 + c6 + c7 + DarkTheme.Padding * 2;
+        int c3 = DarkTheme.S(30);
+        int c4 = DarkTheme.S(48);
+        int c5 = DarkTheme.S(48);
+        int c6 = DarkTheme.S(42);
+        int c7 = DarkTheme.S(28);
+        int c8 = DarkTheme.S(28);
+        int fixedW = c0 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + DarkTheme.Padding * 2;
         int c1 = Math.Max(DarkTheme.S(80), totalW - fixedW);
-        return new[] { c0, c1, c2, c3, c4, c5, c6, c7 };
+        return new[] { c0, c1, c2, c3, c4, c5, c6, c7, c8 };
     }
 
     private void ToggleSlidePreview()
@@ -487,7 +499,7 @@ public partial class MainForm : Form
 
             if (_volPopupTrackIndex == _playingIndex)
             {
-                if (tr.IsVideo && _stageDisplay.IsPriorityVideoActive)
+                if (tr.PlayAsVideo && _stageDisplay.IsPriorityVideoActive)
                     _stageDisplay.SetPriorityVideoVolume(tr.Volume * _audio.MasterVolume);
                 else
                     _audio.SetVolume(tr.Volume);
@@ -520,6 +532,7 @@ public partial class MainForm : Form
         var resolved = _cache.ResolvePath(track.FilePath);
         bool isFav = _favorites.IsFavorite(resolved);
 
+        bool wasAudioOnly = track.AudioOnly;
         using var dlg = new TrackSettingsForm(
             track.DisplayName,
             resolved,
@@ -531,8 +544,9 @@ public partial class MainForm : Form
             isFav,
             track.TrimStartSeconds,
             track.TrimEndSeconds,
-            showAudioOptions: !track.IsVideo,
-            showTooltips: _master.Settings.ShowTooltips);
+            showAudioOptions: !track.PlayAsVideo,
+            showTooltips: _master.Settings.ShowTooltips,
+            audioOnly: track.AudioOnly);
 
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
@@ -542,14 +556,23 @@ public partial class MainForm : Form
             track.Crossfade = dlg.CrossfadeValue;
             track.TrimStartSeconds = dlg.TrimStartValue;
             track.TrimEndSeconds = dlg.TrimEndValue;
+            track.AudioOnly = dlg.AudioOnlyValue;
 
             if (dlg.FavoriteValue != isFav)
                 ToggleFavorite(index);
 
             if (index == _playingIndex)
             {
-                if (track.IsVideo && _stageDisplay.IsPriorityVideoActive)
+                if (track.AudioOnly != wasAudioOnly)
+                {
+                    if (_stageDisplay.IsPriorityVideoActive)
+                        _stageDisplay.StopPriorityVideo();
+                    PlayAt(index);
+                }
+                else if (track.PlayAsVideo && _stageDisplay.IsPriorityVideoActive)
+                {
                     _stageDisplay.SetPriorityVideoVolume(track.Volume * _audio.MasterVolume);
+                }
                 else
                 {
                     _audio.SetVolume(track.Volume);
@@ -621,6 +644,14 @@ public partial class MainForm : Form
         else if (_playingIndex == idx + 1) _playingIndex--;
     }
 
+    private void MoveTrackToTop(int index)
+    {
+        if (index <= 0 || index >= _playlist.Count) return;
+        ReorderPlaylist(index, 0);
+        _scrollOffset = 0;
+        Invalidate();
+    }
+
     private void AddFavoriteToPlaylist(FavoriteItem fav)
     {
         var resolved = _cache.ResolvePath(fav.FilePath);
@@ -659,7 +690,10 @@ public partial class MainForm : Form
         track.FilePath = resolved;
         _cache.Touch(resolved);
 
-        if (track.IsVideo)
+        _playingTrack = track;
+        _playingProfileId = _master.Settings.ActiveProfileId;
+
+        if (track.PlayAsVideo)
         {
             _audio.Stop();
             _stageDisplay.PlayPriorityVideo(resolved, track.Volume * _audio.MasterVolume, track.Loop, track.TrimStartSeconds, track.TrimEndSeconds);
@@ -678,7 +712,8 @@ public partial class MainForm : Form
 
     private void TogglePlayPause()
     {
-        if (_playingIndex >= 0 && _playingIndex < _playlist.Count && _playlist.Tracks[_playingIndex].IsVideo)
+        var active = ActivePlayingTrack;
+        if (active != null && active.PlayAsVideo && _stageDisplay.IsPriorityVideoActive)
         {
             if (_stageDisplay.IsPriorityVideoPaused)
                 _stageDisplay.ResumePriorityVideo();
@@ -707,19 +742,25 @@ public partial class MainForm : Form
         if (_stageDisplay.IsPriorityVideoActive)
             _stageDisplay.StopPriorityVideo();
         _playingIndex = -1;
+        _playingTrack = null;
+        _playingProfileId = -1;
         CheckResumeBgAfterSound();
         Invalidate();
     }
 
+    private int GetNextPlayIndex()
+    {
+        if (_playlist.Count == 0) return -1;
+        if (_playlist.CurrentIndex >= 0 && _playlist.CurrentIndex < _playlist.Count && _playlist.CurrentIndex != _playingIndex)
+            return _playlist.CurrentIndex;
+        int next = _playingIndex + 1;
+        return next < _playlist.Count ? next : -1;
+    }
+
     private void PlayNext()
     {
-        if (_playlist.CurrentIndex >= 0 && _playlist.CurrentIndex != _playingIndex)
-        {
-            PlayAt(_playlist.CurrentIndex);
-            return;
-        }
-        var next = _playingIndex + 1;
-        if (next < _playlist.Count) PlayAt(next);
+        int next = GetNextPlayIndex();
+        if (next >= 0) PlayAt(next);
     }
 
     private void PlayPrev()
@@ -887,7 +928,9 @@ public partial class MainForm : Form
             getActivePaths: CollectAllActivePaths,
             onProfileImported: () =>
             {
+                EnsureProfiles();
                 LoadProfileIntoRuntime(_master.Settings.ActiveProfileId);
+                EnsureActiveProfileTabVisible();
                 _stageDisplay.RefreshDisplay(withTransition: false);
                 Invalidate();
             });
@@ -905,6 +948,8 @@ public partial class MainForm : Form
 
     private IEnumerable<string> CollectAllActivePaths()
     {
+        foreach (var fav in _master.Settings.StageFavorites)
+            if (!string.IsNullOrEmpty(fav.FilePath)) yield return fav.FilePath;
         foreach (var p in _master.Settings.Profiles)
         {
             foreach (var t in p.Tracks) yield return t.FilePath;
@@ -912,6 +957,62 @@ public partial class MainForm : Form
             foreach (var b in p.BackgroundMusic.Tracks) yield return b.FilePath;
             if (!string.IsNullOrEmpty(p.DefaultSlidePath)) yield return p.DefaultSlidePath;
         }
+    }
+
+    private bool IsStageFavorite(string filePath)
+    {
+        var resolved = _cache.ResolvePath(filePath);
+        return _master.Settings.StageFavorites.Any(f =>
+            _cache.ResolvePath(f.FilePath).Equals(resolved, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ToggleStageFavorite(StageMediaItem item)
+    {
+        var resolved = _cache.ResolvePath(item.FilePath);
+        int idx = _master.Settings.StageFavorites.FindIndex(f =>
+            _cache.ResolvePath(f.FilePath).Equals(resolved, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            _master.Settings.StageFavorites.RemoveAt(idx);
+            bool usedElsewhere = _favorites.IsFavorite(resolved) ||
+                                 _master.Settings.Profiles.Any(p => _cache.ResolvePath(p.DefaultSlidePath).Equals(resolved, StringComparison.OrdinalIgnoreCase));
+            if (!usedElsewhere)
+                _cache.SetFavorite(resolved, false);
+        }
+        else
+        {
+            var pinned = _cache.SetFavorite(resolved, true);
+            _master.Settings.StageFavorites.Add(new StageMediaItem
+            {
+                FilePath = pinned,
+                OriginalFilePath = item.OriginalFilePath,
+                DisplayName = string.IsNullOrEmpty(item.DisplayName) ? Path.GetFileName(resolved) : item.DisplayName,
+                Type = StageMediaType.Image
+            });
+        }
+        _master.Save();
+        Invalidate();
+    }
+
+    private void ActivateSharedStageFavorite(StageMediaItem fav)
+    {
+        if (_stageDisplay.IsPriorityVideoActive)
+        {
+            _stageDisplay.StopPriorityVideo();
+            _playingIndex = -1;
+            _playingTrack = null;
+            _playingProfileId = -1;
+            CheckResumeBgAfterSound();
+        }
+        var resolved = _cache.ResolvePath(fav.FilePath);
+        if (!File.Exists(resolved)) return;
+        fav.FilePath = resolved;
+        _cache.Touch(resolved);
+        _master.Settings.Stage.ActiveMediaIndex = -1;
+        _master.Settings.Stage.ActiveFilePath = resolved;
+        _master.Save();
+        _stageDisplay.ShowImage(resolved, withTransition: true);
+        Invalidate();
     }
 
     private void EnsureProfiles()
@@ -928,10 +1029,9 @@ public partial class MainForm : Form
             _master.Settings.ActiveProfileId = 1;
             _master.Save();
         }
-        while (_master.Settings.Profiles.Count < 4)
+        if (!_master.Settings.Profiles.Any(p => p.Id == _master.Settings.ActiveProfileId))
         {
-            int id = _master.Settings.Profiles.Count + 1;
-            _master.Settings.Profiles.Add(new ProfileEntry { Id = id, Name = Loc.Get($"Profile_{id}") });
+            _master.Settings.ActiveProfileId = _master.Settings.Profiles[0].Id;
         }
     }
 
@@ -974,41 +1074,221 @@ public partial class MainForm : Form
         _playlist.SetTracks(_project.Current.Tracks);
 
         _master.Settings.Stage.MediaItems = target.StageMedia.ToList();
-        _master.Settings.Stage.ActiveMediaIndex = -1;
-        _master.Settings.Stage.ActiveFilePath = "";
+        var currentDisplayed = _stageDisplay.CurrentDisplayedImagePath;
+        int matchedStageIdx = -1;
+        if (!string.IsNullOrEmpty(currentDisplayed))
+        {
+            matchedStageIdx = _master.Settings.Stage.MediaItems.FindIndex(m =>
+                _cache.ResolvePath(m.FilePath).Equals(currentDisplayed, StringComparison.OrdinalIgnoreCase));
+        }
+        _master.Settings.Stage.ActiveMediaIndex = matchedStageIdx;
+        _master.Settings.Stage.ActiveFilePath = currentDisplayed;
         _master.Settings.Stage.DefaultSlidePath = _cache.ResolvePath(target.DefaultSlidePath);
 
+        double targetBgVol = target.BackgroundMusic.Volume > 0 ? target.BackgroundMusic.Volume : 0.5;
         _master.Settings.BackgroundMusic = new BackgroundMusicData
         {
             Behavior = string.IsNullOrEmpty(target.BackgroundMusic.Behavior) ? _master.Settings.BackgroundMusic.Behavior : target.BackgroundMusic.Behavior,
-            Volume = target.BackgroundMusic.Volume > 0 ? target.BackgroundMusic.Volume : 0.5,
+            Volume = targetBgVol,
             Tracks = target.BackgroundMusic.Tracks.ToList()
         };
         _bgAudio.SetTracks(_master.Settings.BackgroundMusic.Tracks);
-        _bgAudio.Volume = _master.Settings.BackgroundMusic.Volume;
+        if (!_bgAudio.IsPlaying)
+            _bgAudio.Volume = targetBgVol;
     }
 
     public void SwitchProfile(int targetId)
     {
-        if (targetId < 1 || targetId > 4) return;
         EnsureProfiles();
+        if (!_master.Settings.Profiles.Any(p => p.Id == targetId)) return;
         if (targetId == _master.Settings.ActiveProfileId) return;
 
         CloseVolumePopup();
         SyncActiveProfileFromRuntime();
 
-        _audio.Stop();
-        if (_stageDisplay.IsPriorityVideoActive)
-            _stageDisplay.StopPriorityVideo();
-        _bgAudio.Stop();
-        _playingIndex = -1;
-
         _master.Settings.ActiveProfileId = targetId;
         LoadProfileIntoRuntime(targetId);
 
+        if (_playingTrack != null && _playingProfileId == targetId)
+        {
+            _playingIndex = _playlist.Tracks.ToList().FindIndex(t =>
+                ReferenceEquals(t, _playingTrack) ||
+                (t.FilePath == _playingTrack.FilePath && t.DisplayName == _playingTrack.DisplayName));
+        }
+        else
+        {
+            _playingIndex = -1;
+        }
+
+        EnsureActiveProfileTabVisible();
         _master.Save();
-        _stageDisplay.RefreshDisplay(withTransition: false);
         Invalidate();
+    }
+
+    public void SwitchProfileByIndex(int index)
+    {
+        EnsureProfiles();
+        if (index < 0 || index >= _master.Settings.Profiles.Count) return;
+        SwitchProfile(_master.Settings.Profiles[index].Id);
+    }
+
+    private void CreateNewProfile()
+    {
+        EnsureProfiles();
+        SyncActiveProfileFromRuntime();
+        int nextId = _master.Settings.Profiles.Count > 0 ? _master.Settings.Profiles.Max(p => p.Id) + 1 : 1;
+        string defaultName = Loc.Get("Profile_NewName", _master.Settings.Profiles.Count + 1);
+        var entry = new ProfileEntry { Id = nextId, Name = defaultName };
+        _master.Settings.Profiles.Add(entry);
+        _master.Save();
+        SwitchProfile(nextId);
+    }
+
+    private void DeleteProfileById(int profileId)
+    {
+        EnsureProfiles();
+        if (_master.Settings.Profiles.Count <= 1)
+        {
+            MessageBox.Show(Loc.Get("Profile_CannotDeleteLast"), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        int idx = _master.Settings.Profiles.FindIndex(p => p.Id == profileId);
+        if (idx < 0) return;
+
+        var target = _master.Settings.Profiles[idx];
+        if (MessageBox.Show(Loc.Get("Profile_DeleteConfirm", target.Name), Loc.Get("Settings_Title"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+
+        bool wasActive = target.Id == _master.Settings.ActiveProfileId;
+        if (wasActive)
+        {
+            _audio.Stop();
+            if (_stageDisplay.IsPriorityVideoActive) _stageDisplay.StopPriorityVideo();
+            _bgAudio.Stop();
+            _playingIndex = -1;
+        }
+
+        _master.Settings.Profiles.RemoveAt(idx);
+        if (wasActive)
+        {
+            int nextIdx = Math.Clamp(idx, 0, _master.Settings.Profiles.Count - 1);
+            _master.Settings.ActiveProfileId = _master.Settings.Profiles[nextIdx].Id;
+            LoadProfileIntoRuntime(_master.Settings.ActiveProfileId);
+            _stageDisplay.RefreshDisplay(withTransition: false);
+        }
+        EnsureActiveProfileTabVisible();
+        _master.Save();
+        Invalidate();
+    }
+
+    private void RenameProfilePrompt(int profileId)
+    {
+        EnsureProfiles();
+        var profile = _master.Settings.Profiles.FirstOrDefault(p => p.Id == profileId);
+        if (profile == null) return;
+
+        using var dlg = new Form
+        {
+            Text = Loc.Get("Profile_Rename"),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            BackColor = DarkTheme.BgPanel,
+            ForeColor = DarkTheme.FgText,
+            Font = DarkTheme.FontNormal,
+            ClientSize = new Size(340, 110)
+        };
+        var tb = new TextBox
+        {
+            Text = profile.Name,
+            Location = new Point(14, 16),
+            Width = 312,
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText,
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        var btnOk = new Button
+        {
+            Text = Loc.Get("Settings_Save"),
+            DialogResult = DialogResult.OK,
+            Location = new Point(146, 62),
+            Size = new Size(86, 28),
+            BackColor = Color.FromArgb(25, 110, 65),
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat
+        };
+        var btnCancel = new Button
+        {
+            Text = Loc.Get("Settings_Cancel"),
+            DialogResult = DialogResult.Cancel,
+            Location = new Point(240, 62),
+            Size = new Size(86, 28),
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText,
+            FlatStyle = FlatStyle.Flat
+        };
+        dlg.Controls.AddRange(new Control[] { tb, btnOk, btnCancel });
+        dlg.AcceptButton = btnOk;
+        dlg.CancelButton = btnCancel;
+
+        if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(tb.Text))
+        {
+            profile.Name = tb.Text.Trim();
+            _master.Save();
+            Invalidate();
+        }
+    }
+
+    private void ShowProfileContextMenu(int profileIndex, Point clientPos)
+    {
+        EnsureProfiles();
+        if (profileIndex < 0 || profileIndex >= _master.Settings.Profiles.Count) return;
+        var profile = _master.Settings.Profiles[profileIndex];
+
+        var menu = new ContextMenuStrip
+        {
+            BackColor = DarkTheme.BgPanel,
+            ForeColor = DarkTheme.FgText
+        };
+        var renameItem = new ToolStripMenuItem(Loc.Get("Profile_Rename"));
+        renameItem.Click += (_, _) => RenameProfilePrompt(profile.Id);
+        menu.Items.Add(renameItem);
+
+        var exportItem = new ToolStripMenuItem(Loc.Get("Settings_ExportPack"));
+        exportItem.Click += (_, _) =>
+        {
+            if (profile.Id == _master.Settings.ActiveProfileId) SyncActiveProfileFromRuntime();
+            using var sfd = new SaveFileDialog
+            {
+                Filter = "Sound Minimum Profile Pack|*.smpack",
+                FileName = $"{profile.Name}.smpack"
+            };
+            if (sfd.ShowDialog(this) == DialogResult.OK)
+            {
+                try
+                {
+                    ProfilePackageService.ExportProfile(profile, _cache, sfd.FileName);
+                    MessageBox.Show(Loc.Get("Settings_PackExported", sfd.FileName), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        };
+        menu.Items.Add(exportItem);
+
+        menu.Items.Add(new ToolStripSeparator());
+
+        var deleteItem = new ToolStripMenuItem(Loc.Get("Profile_Delete"))
+        {
+            Enabled = _master.Settings.Profiles.Count > 1
+        };
+        deleteItem.Click += (_, _) => DeleteProfileById(profile.Id);
+        menu.Items.Add(deleteItem);
+
+        menu.Show(this, clientPos);
     }
 
     private void ClearPlaylist()

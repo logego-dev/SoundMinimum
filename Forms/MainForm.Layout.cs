@@ -24,21 +24,82 @@ public partial class MainForm
         return (setR, minR, maxR, closeR, rightStart);
     }
 
-    private Rectangle[] GetProfileTabRects()
+    private (List<(int ProfileIndex, Rectangle Rect)> Tabs, Rectangle PrevBtn, Rectangle NextBtn, Rectangle AddBtn, Rectangle TotalArea) GetProfileBarLayout()
     {
+        EnsureProfiles();
+        var tabs = new List<(int ProfileIndex, Rectangle Rect)>();
         var (_, _, _, _, rightStart) = GetTitleButtonRects();
-        int profStartX = DarkTheme.S(230);
+        int profStartX = DarkTheme.S(255);
         int profAreaW = rightStart - profStartX;
-        if (profAreaW <= DarkTheme.S(160)) return Array.Empty<Rectangle>();
+        if (profAreaW <= DarkTheme.S(140))
+            return (tabs, Rectangle.Empty, Rectangle.Empty, Rectangle.Empty, Rectangle.Empty);
 
         int bh = TitleRect.Height - DarkTheme.S(12);
         int by = DarkTheme.S(6);
-        int gap = DarkTheme.S(6);
-        int tabW = Math.Clamp((profAreaW - gap * 3) / 4, DarkTheme.S(55), DarkTheme.S(130));
-        var tabs = new Rectangle[4];
-        for (int i = 0; i < 4; i++)
-            tabs[i] = new Rectangle(profStartX + i * (tabW + gap), by, tabW, bh);
-        return tabs;
+        int gap = DarkTheme.S(4);
+        int addW = DarkTheme.S(26);
+        int navW = DarkTheme.S(20);
+        int minTabW = DarkTheme.S(76);
+        int maxTabW = DarkTheme.S(138);
+
+        int count = _master.Settings.Profiles.Count;
+        int areaForTabsNoNav = profAreaW - addW - gap;
+        int maxFitNoNav = Math.Max(1, (areaForTabsNoNav + gap) / (minTabW + gap));
+        bool needScroll = count > maxFitNoNav;
+
+        Rectangle prevR = Rectangle.Empty;
+        Rectangle nextR = Rectangle.Empty;
+        int x = profStartX;
+
+        int tabsAvailW = areaForTabsNoNav;
+        if (needScroll)
+        {
+            prevR = new Rectangle(x, by, navW, bh);
+            x += navW + gap;
+            tabsAvailW = profAreaW - addW - navW * 2 - gap * 3;
+        }
+
+        int visibleCount = needScroll
+            ? Math.Max(1, Math.Min(count, (tabsAvailW + gap) / (minTabW + gap)))
+            : count;
+
+        int maxOffset = Math.Max(0, count - visibleCount);
+        _profileTabOffset = Math.Clamp(_profileTabOffset, 0, maxOffset);
+
+        int tabW = visibleCount > 0
+            ? Math.Clamp((tabsAvailW - gap * Math.Max(0, visibleCount - 1)) / visibleCount, DarkTheme.S(52), maxTabW)
+            : minTabW;
+
+        for (int i = 0; i < visibleCount; i++)
+        {
+            int pIdx = _profileTabOffset + i;
+            if (pIdx >= count) break;
+            tabs.Add((pIdx, new Rectangle(x, by, tabW, bh)));
+            x += tabW + gap;
+        }
+
+        if (needScroll)
+        {
+            nextR = new Rectangle(x, by, navW, bh);
+            x += navW + gap;
+        }
+
+        var addR = new Rectangle(x, by, addW, bh);
+        var total = new Rectangle(profStartX, by, Math.Max(0, addR.Right - profStartX), bh);
+        return (tabs, prevR, nextR, addR, total);
+    }
+
+    private void EnsureActiveProfileTabVisible()
+    {
+        EnsureProfiles();
+        int activeIdx = _master.Settings.Profiles.FindIndex(p => p.Id == _master.Settings.ActiveProfileId);
+        if (activeIdx < 0) return;
+        var (tabs, _, _, _, _) = GetProfileBarLayout();
+        if (tabs.Count == 0) return;
+        int first = tabs[0].ProfileIndex;
+        int last = tabs[^1].ProfileIndex;
+        if (activeIdx < first) _profileTabOffset = activeIdx;
+        else if (activeIdx > last) _profileTabOffset = Math.Max(0, activeIdx - tabs.Count + 1);
     }
 
     // Unified Right Stage Panel Geometry
@@ -97,6 +158,29 @@ public partial class MainForm
         var statY = r.Bottom - DarkTheme.S(28);
         var contentTop = defR.Bottom + DarkTheme.S(6);
         return new Rectangle(r.X + DarkTheme.S(8), contentTop, r.Width - DarkTheme.S(16), Math.Max(40, statY - contentTop - DarkTheme.S(6)));
+    }
+
+    private int GetSharedStageSectionHeight()
+    {
+        int count = _master.Settings.StageFavorites.Count;
+        if (count == 0) return 0;
+        return DarkTheme.S(20) + count * (DarkTheme.S(32) + 4) + DarkTheme.S(8);
+    }
+
+    private Rectangle GetVideoBadgeRect(int row)
+    {
+        if (row < 0 || row >= _playlist.Count) return Rectangle.Empty;
+        var t = _playlist.Tracks[row];
+        if (!t.IsVideo) return Rectangle.Empty;
+        var cw = GetPlaylistColumnWidths(PlaylistRect.Width);
+        int hdrH = DarkTheme.S(24);
+        int y = PlaylistRect.Y + DarkTheme.S(4) + hdrH + 4 - _scrollOffset + row * RowHeight;
+        int nameX = PlaylistRect.X + DarkTheme.Padding + cw[0] + 4;
+        var resolved = _cache.ResolvePath(t.FilePath);
+        var exists = File.Exists(resolved);
+        if (!exists) nameX += DarkTheme.S(18);
+        else if (_cache.IsInsideCache(resolved)) nameX += DarkTheme.S(14);
+        return new Rectangle(nameX, y + DarkTheme.S(7), DarkTheme.S(34), DarkTheme.S(18));
     }
 
     // Unified Background Music Bar Geometry
@@ -179,10 +263,16 @@ public partial class MainForm
             if (minR.Contains(p)) return Loc.GetTooltip("Tip_MinBtn");
             if (setR.Contains(p)) return Loc.GetTooltip("Tip_SettingsBtn");
 
-            var tabs = GetProfileTabRects();
-            for (int i = 0; i < tabs.Length; i++)
+            var (tabs, prevR, nextR, addR, _) = GetProfileBarLayout();
+            if (!prevR.IsEmpty && prevR.Contains(p)) return Loc.GetTooltip("Tip_ProfilePrev");
+            if (!nextR.IsEmpty && nextR.Contains(p)) return Loc.GetTooltip("Tip_ProfileNext");
+            if (!addR.IsEmpty && addR.Contains(p)) return Loc.GetTooltip("Tip_ProfileAdd");
+            foreach (var (pIdx, rect) in tabs)
             {
-                if (tabs[i].Contains(p)) return Loc.GetTooltip("Tip_ProfileTab", i + 1);
+                if (rect.Contains(p))
+                    return pIdx < 9
+                        ? Loc.GetTooltip("Tip_ProfileTab", pIdx + 1)
+                        : Loc.GetTooltip("Tip_ProfileTabNoKey", pIdx + 1);
             }
             return "";
         }
@@ -237,6 +327,8 @@ public partial class MainForm
 
             int col = GetColumnAt(p.X);
             var t = _playlist.Tracks[row];
+            if (col == 1 && t.IsVideo && GetVideoBadgeRect(row).Contains(p))
+                return Loc.GetTooltip("Tip_TrackAudioOnly");
             return col switch
             {
                 2 => Loc.GetTooltip("Tip_TrackVol", Math.Round(t.Volume * 100)),
@@ -245,14 +337,15 @@ public partial class MainForm
                 5 => Loc.GetTooltip("Tip_TrackXfd"),
                 6 => Loc.GetTooltip("Tip_TrackFade"),
                 7 => Loc.GetTooltip("Tip_TrackFav"),
+                8 => Loc.GetTooltip("Tip_TrackMoveTop"),
                 _ => Loc.GetTooltip("Tip_TrackRow")
             };
         }
 
-        if (NowPlayingRect.Contains(p) && _playingIndex >= 0 && _playingIndex < _playlist.Count)
+        if (NowPlayingRect.Contains(p) && ActivePlayingTrack != null)
         {
-            var t = _playlist.Tracks[_playingIndex];
-            bool isVid = t.IsVideo && _stageDisplay.IsPriorityVideoActive;
+            var t = ActivePlayingTrack;
+            bool isVid = t.PlayAsVideo && _stageDisplay.IsPriorityVideoActive;
             double totDur = isVid ? _stageDisplay.PriorityVideoDuration : _audio.TotalDuration;
             var progR = GetMainProgressRect();
             var hitR = new Rectangle(progR.X, progR.Y - 6, progR.Width, progR.Height + 12);
@@ -311,8 +404,27 @@ public partial class MainForm
             var contentRect = GetRightListContentRect();
             if (contentRect.Contains(p))
             {
-                var items = _master.Settings.Stage.MediaItems;
                 int y = contentRect.Y + 4 - _rightScrollOffset;
+                var shared = _master.Settings.StageFavorites;
+                if (shared.Count > 0)
+                {
+                    y += DarkTheme.S(20);
+                    int sRowH = DarkTheme.S(32);
+                    for (int i = 0; i < shared.Count; i++)
+                    {
+                        var itemR = new Rectangle(contentRect.X, y, contentRect.Width, sRowH);
+                        if (itemR.Contains(p))
+                        {
+                            var unpinR = new Rectangle(itemR.Right - DarkTheme.S(26), y, DarkTheme.S(26), sRowH);
+                            if (unpinR.Contains(p)) return Loc.GetTooltip("Tip_StageFavPin");
+                            return Loc.GetTooltip("Tip_StageSharedItem", shared[i].DisplayName);
+                        }
+                        y += sRowH + 4;
+                    }
+                    y += DarkTheme.S(8);
+                }
+
+                var items = _master.Settings.Stage.MediaItems;
                 int rowH = DarkTheme.S(38);
                 for (int i = 0; i < items.Count; i++)
                 {
@@ -330,9 +442,12 @@ public partial class MainForm
                         }
                         else if (items[i].Type == StageMediaType.Image)
                         {
-                            int rx = itemR.Right - DarkTheme.S(22) - DarkTheme.S(24);
-                            if (new Rectangle(rx, y + DarkTheme.S(6), DarkTheme.S(24), DarkTheme.S(26)).Contains(p))
+                            int starX = itemR.Right - DarkTheme.S(22) - DarkTheme.S(24);
+                            if (new Rectangle(starX, y + DarkTheme.S(6), DarkTheme.S(24), DarkTheme.S(26)).Contains(p))
                                 return Loc.GetTooltip("Tip_StageStar");
+                            int favX = starX - DarkTheme.S(24);
+                            if (new Rectangle(favX, y + DarkTheme.S(6), DarkTheme.S(24), DarkTheme.S(26)).Contains(p))
+                                return Loc.GetTooltip("Tip_StageFavPin");
                         }
                         return Loc.GetTooltip("Tip_StageItem", items[i].DisplayName);
                     }

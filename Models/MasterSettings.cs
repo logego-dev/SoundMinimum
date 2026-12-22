@@ -11,6 +11,7 @@ public class MasterSettings
     public string LastProject { get; set; } = "";
     public List<RecentProjectEntry> RecentProjects { get; set; } = new();
     public List<FavoriteItem> Favorites { get; set; } = new();
+    public List<StageMediaItem> StageFavorites { get; set; } = new();
     public BackgroundMusicData BackgroundMusic { get; set; } = new();
     public DefaultSettings Defaults { get; set; } = new();
     public AutoSaveSettings AutoSave { get; set; } = new();

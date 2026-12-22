@@ -20,6 +20,7 @@ public class TrackSettingsForm : Form
     private readonly CheckBox _loopCheck;
     private readonly CheckBox _crossfadeCheck;
     private readonly CheckBox _favCheck;
+    private readonly CheckBox? _audioOnlyCheck;
 
     private readonly TrimRangeBar _trimBar;
     private readonly TextBox _trimStartBox;
@@ -39,6 +40,7 @@ public class TrackSettingsForm : Form
     public bool LoopValue { get; private set; }
     public bool CrossfadeValue { get; private set; }
     public bool FavoriteValue { get; private set; }
+    public bool AudioOnlyValue { get; private set; }
     public double TrimStartValue { get; private set; }
     public double? TrimEndValue { get; private set; }
 
@@ -54,10 +56,12 @@ public class TrackSettingsForm : Form
         double trimStart,
         double? trimEnd,
         bool showAudioOptions = true,
-        bool showTooltips = true)
+        bool showTooltips = true,
+        bool audioOnly = false)
     {
         _filePath = filePath;
         _isVideo = isVideo;
+        AudioOnlyValue = audioOnly;
         _totalDuration = ProbeDuration(filePath, isVideo);
 
         VolumeValue = Math.Clamp(volume, 0.25, 2.0);
@@ -158,6 +162,7 @@ public class TrackSettingsForm : Form
         }
         y += 34;
 
+        bool showFadeAndCrossfade = showAudioOptions || isVideo;
         // Fade duration (0.0 - 5.0 sec)
         var fadeLbl = new Label
         {
@@ -165,7 +170,8 @@ public class TrackSettingsForm : Form
             Location = new Point(pad, y),
             AutoSize = true,
             ForeColor = DarkTheme.FgDim,
-            Visible = showAudioOptions
+            Visible = showFadeAndCrossfade,
+            Enabled = showAudioOptions
         };
         Controls.Add(fadeLbl);
 
@@ -176,10 +182,11 @@ public class TrackSettingsForm : Form
             Size = new Size(84, 20),
             TextAlign = ContentAlignment.MiddleRight,
             ForeColor = DarkTheme.FgText,
-            Visible = showAudioOptions
+            Visible = showFadeAndCrossfade,
+            Enabled = showAudioOptions
         };
         Controls.Add(_fadeValueLbl);
-        y += showAudioOptions ? 20 : 0;
+        y += showFadeAndCrossfade ? 20 : 0;
 
         _fadeSlider = new ModernTrackBar
         {
@@ -187,7 +194,8 @@ public class TrackSettingsForm : Form
             Max = 50,
             Location = new Point(pad, y),
             Size = new Size(458, 22),
-            Visible = showAudioOptions
+            Visible = showFadeAndCrossfade,
+            Enabled = showAudioOptions
         };
         _fadeSlider.SetValueSilent((int)Math.Round(FadeDurationValue * 10));
         _fadeSlider.ValueChanged += (_, _) =>
@@ -196,7 +204,7 @@ public class TrackSettingsForm : Form
             _fadeValueLbl.Text = $"{FadeDurationValue:0.0} s";
         };
         Controls.Add(_fadeSlider);
-        y += showAudioOptions ? 28 : 0;
+        y += showFadeAndCrossfade ? 28 : 0;
 
         // Checkboxes
         _loopCheck = new CheckBox
@@ -214,7 +222,8 @@ public class TrackSettingsForm : Form
             Location = new Point(pad + 220, y),
             AutoSize = true,
             Checked = CrossfadeValue,
-            Visible = showAudioOptions
+            Visible = showFadeAndCrossfade,
+            Enabled = showAudioOptions
         };
         Controls.Add(_crossfadeCheck);
         y += 24;
@@ -228,6 +237,34 @@ public class TrackSettingsForm : Form
             ForeColor = DarkTheme.FgOrange
         };
         Controls.Add(_favCheck);
+
+        if (_isVideo)
+        {
+            _audioOnlyCheck = new CheckBox
+            {
+                Text = Loc.Get("TrackSettings_AudioOnly"),
+                Location = new Point(pad + 220, y),
+                AutoSize = true,
+                Checked = AudioOnlyValue,
+                ForeColor = Color.FromArgb(80, 210, 255)
+            };
+            _audioOnlyCheck.CheckedChanged += (_, _) =>
+            {
+                AudioOnlyValue = _audioOnlyCheck.Checked;
+                fadeLbl.Enabled = AudioOnlyValue;
+                _fadeValueLbl.Enabled = AudioOnlyValue;
+                _fadeSlider.Enabled = AudioOnlyValue;
+                _crossfadeCheck.Enabled = AudioOnlyValue;
+                if (_previewBtn != null)
+                    _previewBtn.Enabled = AudioOnlyValue && File.Exists(filePath);
+            };
+            Controls.Add(_audioOnlyCheck);
+            if (showTooltips)
+            {
+                var tt = new ToolTip { InitialDelay = 300, AutoPopDelay = 7000 };
+                tt.SetToolTip(_audioOnlyCheck, Loc.GetTooltip("Tip_TrackAudioOnly"));
+            }
+        }
         y += 30;
 
         // Trim section
@@ -338,7 +375,7 @@ public class TrackSettingsForm : Form
             ForeColor = DarkTheme.FgAccent,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.FontSmall,
-            Enabled = !isVideo && File.Exists(filePath)
+            Enabled = (!isVideo || AudioOnlyValue) && File.Exists(filePath)
         };
         _previewBtn.FlatAppearance.BorderColor = DarkTheme.BorderColor;
         _previewBtn.Click += (_, _) => TogglePreview();

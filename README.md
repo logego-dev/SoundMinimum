@@ -1,8 +1,8 @@
-# Sound Minimum v3.1.0
+# Sound Minimum v3.2.1
 
 **[Русский](#русский) | [English](#english)**
 
-![Sound Minimum v3.1.0](docs/screenshot-main.png)
+![Sound Minimum v3.2.1](docs/screenshot-main.png)
 
 ---
 
@@ -11,18 +11,14 @@
 Лёгкий портативный мультимедиа- и аудиоплеер для сцены, мероприятий и повседневного использования (не требует установки / portable).  
 Подходит для концертов, спектаклей, презентаций, конференций, видеотрансляций и фоновой музыки.
 
-### Что нового в v3.1.0
+### Что нового в v3.2.1
 
-- **Автокэширование файлов с флешки и Избранное**: при добавлении треков, видео, картинок, презентаций и заставок файлы автоматически копируются в локальный кэш `cache\` внутри папки программы — флешку можно безопасно извлечь сразу после добавления.
-  - Файлы в **Избранном** (`cache\favorites\`) хранятся постоянно.
-  - Остальные файлы (`cache\media\`) хранятся **45 дней** с момента последнего использования программой.
-- **Громкость `25%–200%` (`100%` по умолчанию)**: индивидуальный ползунок громкости для каждого файла (по клику на колонку громкости или в окне настройки материала) с мягким лимитером без клиппинга и хрипов.
-- **Отсечение фрагмента (Trim In / Trim Out)**: визуальный редактор начала и конца фрагмента для аудио и видео с предпрослушкой, установкой границ по текущей позиции и отображением отсечённых зон на прогресс-баре.
-- **Надёжный двухэкранный режим и плавные переходы**: переработанный оверлей без мигания и перехвата фокуса, настраиваемая длительность «dip-to-black» перехода, безопасная работа при одном мониторе, живое мини-превью Экрана 2 в правой панели.
-- **Нативный рендер PDF и обновлённый движок презентаций**: PDF-документы рендерятся постранично в Full HD без сторонних программ, PPTX/PPT/ODP конвертируются асинхронно с кэшированием слайдов в `cache\slides\`.
-- **4 независимых профиля (`Ctrl+1..4`, `F2`) + экспорт/импорт `.smpack`**: каждый профиль хранит свой плейлист, фоновую музыку, медиа сцены и заставку; упаковка профиля со всеми медиафайлами в архив `.smpack` для переноса на другой ПК.
-- **Всплывающие подсказки с отдельным выбором языка**: информативные подсказки при наведении на любые элементы управления с возможностью отключения и независимым выбором языка подсказок (например, интерфейс на английском, а подсказки на русском).
-- **Улучшения интерфейса и эфира**: русский и английский интерфейс (переключатель `RU / EN` в Настройках и выбор языка в установщике), масштабирование `80%–200%`, Drag & Drop сортировка треков и медиа мышкой, плавное затухание при Стоп/Пауза, защита от случайного закрытия во время эфира.
+- **Исправление пропорций PPTX / PDF**: устранён баг с «сплющенными» по вертикали слайдами (`WithAspectRatio: true` в рендере PDF и пропорциональный расчёт высоты при экспорте через PowerPoint). Старый кэш слайдов автоматически пересобирается.
+- **Видео только как звук (режим MP3)**: для любого видеофайла в плейлисте можно отключить картинку — клик прямо по бейджу `VID` / `MP3` в строке или галочка «Только звук (как MP3, без видео)» в настройках трека.
+- **Бесшовное переключение профилей**: музыка (основной и фоновый плеер) и изображение на Экране 2 больше не останавливаются и не пропадают при переключении между профилями.
+- **Общие избранные картинки для всех профилей (`♥`)**: отдельное избранное для изображений в правой панели — закреплённая картинка хранится постоянно в кэше и доступна сразу во всех профилях, при этом списки картинок и заставки каждого профиля остаются индивидуальными и сохраняются в `.smpack` (полная обратная совместимость).
+- **Неограниченное число профилей и улучшенный плейлист (из v3.2.0)**: создание, переименование и удаление любых профилей (кнопка `+` в шапке, `‹`/`›` и колесо мыши при переполнении, ПКМ-меню, `Ctrl+1..9`), кнопка «поставить наверх» (`⤒`) в каждой строке трека, переключение кнопкой «Дальше» на выделенный кликом трек.
+- **Чистое обновление в установщике (из v3.2.0)**: при обновлении поверх старой версии установщик аккуратно удаляет устаревшие файлы программы, сохраняя `projects\`, `cache\`, `backups\`, `master.json`, `favorites.json`, `*.smproj`, `*.smpack`.
 
 ### Горячие клавиши
 
@@ -33,7 +29,7 @@
 | `↑` / `↓` | Переместить выбранный трек вверх / вниз |
 | `PageUp` / `PageDown` | Предыдущий / Следующий слайд |
 | `F2` | Настройки и переименование профилей |
-| `Ctrl+1`..`Ctrl+4` | Быстрое переключение профилей 1–4 |
+| `Ctrl+1`..`Ctrl+9` | Быстрое переключение профилей 1–9 |
 | `F10` | Панель предпросмотра слайдов вкл/выкл |
 | `F11` | Экран 2 вкл/выкл |
 | `B` | Блэкаут Экрана 2 |
@@ -42,15 +38,15 @@
 
 ### Варианты загрузки
 
-В релизе **v3.1.0** доступны двуязычные установщики (`Русский` / `English`, с автоматическим обновлением поверх предыдущей установленной версии и сохранением профилей, избранного и кэша) и портативные архивы:
+В релизе **v3.2.1** доступны двуязычные установщики (`Русский` / `English`, с чистым обновлением поверх предыдущей установленной версии и сохранением проектов, профилей, избранного и кэша) и портативные архивы:
 
 - **Установщики (Windows x64)**:
-  1. `SoundMinimum-v3.1.0-win-x64-setup-auto.exe` — **Авто-установщик (рекомендуется)**: включает в себя `.NET 8 Desktop Runtime (x64)` (офлайн, без интернета) и устанавливает его автоматически только при отсутствии на ПК.
-  2. `SoundMinimum-v3.1.0-win-x64-setup-standard.exe` — **Обычный установщик**: облегчённый пакет для ПК с уже установленным `.NET 8 Desktop Runtime`.
-  3. `SoundMinimum-v3.1.0-win-x64-setup-standalone.exe` — **Standalone-установщик**: полностью автономный, не требует интернета и `.NET`.
+  1. `SoundMinimum-v3.2.1-win-x64-setup-auto.exe` — **Авто-установщик (рекомендуется)**: включает в себя `.NET 8 Desktop Runtime (x64)` (офлайн, без интернета) и устанавливает его автоматически только при отсутствии на ПК.
+  2. `SoundMinimum-v3.2.1-win-x64-setup-standard.exe` — **Обычный установщик**: облегчённый пакет для ПК с уже установленным `.NET 8 Desktop Runtime`.
+  3. `SoundMinimum-v3.2.1-win-x64-setup-standalone.exe` — **Standalone-установщик**: полностью автономный, не требует интернета и `.NET`.
 - **Портативные архивы (без установки)**:
-  4. `SoundMinimum-v3.1.0-win-x64-standalone.zip` — автономная сборка (не требует .NET).
-  5. `SoundMinimum-v3.1.0-win-x64-portable.zip` — облегчённая сборка (требует .NET 8 Desktop Runtime).
+  4. `SoundMinimum-v3.2.1-win-x64-standalone.zip` — автономная сборка (не требует .NET).
+  5. `SoundMinimum-v3.2.1-win-x64-portable.zip` — облегчённая сборка (требует .NET 8 Desktop Runtime).
 
 ---
 
@@ -59,18 +55,14 @@
 Lightweight portable multimedia and audio player for live stage, events, presentations, and everyday playback (no installation required in portable mode).  
 Built for concerts, theatre, conferences, video projection, and background music.
 
-### What's New in v3.1.0
+### What's New in v3.2.1
 
-- **Auto-Caching from USB & Favorites Retention**: adding tracks, videos, images, presentations, or splash screens automatically copies them into the local `cache\` folder inside the app directory — USB drives can be safely unplugged right away.
-  - **Favorites** (`cache\favorites\`) are stored permanently.
-  - Other cached media (`cache\media\`) is kept for **45 days** from the last time it was used.
-- **Per-File Volume `25%–200%` (`100%` default)**: individual volume slider for every file (click the volume column or open track settings) with a soft limiter to prevent harsh clipping.
-- **Segment Trimming (Trim In / Trim Out)**: visual start/end trim editor for both audio and video with segment audition preview, set-from-playhead buttons, and cut-zone indicators on the progress bar.
-- **Reliable Dual-Screen Stage Display & Transitions**: non-focus-stealing transition overlay, configurable dip-to-black duration, single-monitor safety, and a live Stage Mini-Preview in the right panel.
-- **Native PDF Renderer & Improved Presentation Engine**: renders all PDF pages at Full HD natively with zero external dependencies; PPTX/PPT/ODP convert asynchronously with persistent slide caching in `cache\slides\`.
-- **4 Independent Profiles (`Ctrl+1..4`, `F2`) + `.smpack` Export/Import**: each profile stores its own playlist, background music, stage media, and default splash; package an entire profile with all media into a `.smpack` archive.
-- **Hover Tooltips with Independent Language**: helpful hover tooltips across all controls with an enable/disable toggle and independent tooltip language (e.g. English UI with Russian tooltips).
-- **UI & Live Safety Improvements**: bilingual `RU / EN` interface (switchable in Settings and selectable during installation), `80%–200%` UI scaling, drag-and-drop row reordering, soft fade-out on Stop/Pause, and on-air exit confirmation.
+- **PPTX / PDF Aspect Ratio Fix**: fixed vertically squashed slides (`WithAspectRatio: true` in PDF rendering and proportional height calculation during PowerPoint COM export). Old cached slides auto-rebuild.
+- **Video Audio-Only Mode (MP3)**: disable video output on any video track to play it as audio only — click the `VID` / `MP3` badge directly in the playlist row or toggle "Audio only (as MP3, no video)" in Track Settings.
+- **Seamless Profile Switching**: main audio, background music, and Screen 2 output stay alive uninterrupted when switching profiles.
+- **Shared Stage Favorites (`♥`)**: separate image favorites pinned across all profiles (kept permanently in cache), while each profile preserves its own stage media list and default splash inside `.smpack` with full backward compatibility.
+- **Unlimited Profiles & Playlist Upgrades (from v3.2.0)**: create, rename, and delete any number of profiles (`+` button, scrollable `‹`/`›` tabs, right-click menu, `Ctrl+1..9`), move-to-top button (`⤒`) on every row, and Next switches directly to the single-clicked selected track.
+- **Clean Installer Upgrade (from v3.2.0)**: removes stale old app files before installing the update while keeping `projects\`, `cache\`, `backups\`, `master.json`, `favorites.json`, `*.smproj`, and `*.smpack`.
 
 ### Hotkeys
 
@@ -81,7 +73,7 @@ Built for concerts, theatre, conferences, video projection, and background music
 | `↑` / `↓` | Move selected track up / down |
 | `PageUp` / `PageDown` | Previous / Next slide |
 | `F2` | Settings & profile renaming |
-| `Ctrl+1`..`Ctrl+4` | Switch profiles 1–4 |
+| `Ctrl+1`..`Ctrl+9` | Switch profiles 1–9 |
 | `F10` | Toggle slide preview grid |
 | `F11` | Toggle Screen 2 |
 | `B` | Blackout Screen 2 |
@@ -90,19 +82,45 @@ Built for concerts, theatre, conferences, video projection, and background music
 
 ### Downloads
 
-Release **v3.1.0** provides bilingual installers (`Russian` / `English`, supporting seamless in-place upgrades over previous installed versions while preserving profiles, favorites, and cache) and portable archives:
+Release **v3.2.1** provides bilingual installers (`Russian` / `English`, supporting clean upgrades over previous installed versions while preserving projects, profiles, favorites, and cache) and portable archives:
 
 - **Installers (Windows x64)**:
-  1. `SoundMinimum-v3.1.0-win-x64-setup-auto.exe` — **Auto Installer (recommended)**: bundles `.NET 8 Desktop Runtime (x64)` offline and installs it automatically only if missing on the PC.
-  2. `SoundMinimum-v3.1.0-win-x64-setup-standard.exe` — **Standard Installer**: lightweight package for PCs that already have `.NET 8 Desktop Runtime`.
-  3. `SoundMinimum-v3.1.0-win-x64-setup-standalone.exe` — **Standalone Installer**: fully self-contained, requires no internet and no `.NET`.
+  1. `SoundMinimum-v3.2.1-win-x64-setup-auto.exe` — **Auto Installer (recommended)**: bundles `.NET 8 Desktop Runtime (x64)` offline and installs it automatically only if missing on the PC.
+  2. `SoundMinimum-v3.2.1-win-x64-setup-standard.exe` — **Standard Installer**: lightweight package for PCs that already have `.NET 8 Desktop Runtime`.
+  3. `SoundMinimum-v3.2.1-win-x64-setup-standalone.exe` — **Standalone Installer**: fully self-contained, requires no internet and no `.NET`.
 - **Portable Archives (no install required)**:
-  4. `SoundMinimum-v3.1.0-win-x64-standalone.zip` — self-contained build (no .NET required).
-  5. `SoundMinimum-v3.1.0-win-x64-portable.zip` — lightweight build (requires .NET 8 Desktop Runtime).
+  4. `SoundMinimum-v3.2.1-win-x64-standalone.zip` — self-contained build (no .NET required).
+  5. `SoundMinimum-v3.2.1-win-x64-portable.zip` — lightweight build (requires .NET 8 Desktop Runtime).
 
 ---
 
 ## История изменений (Changelog)
+
+### v3.2.1
+**Русский:**
+- Исправлены пропорции слайдов PPTX / PDF (`WithAspectRatio: true` + пропорциональная высота при экспорте через PowerPoint, авто-пересборка старого кэша слайдов).
+- Добавлен режим «Только звук (как MP3)» для видеофайлов: клик по бейджу `VID`/`MP3` в строке плейлиста или чекбокс в настройках трека.
+- Бесшовное переключение профилей: музыка (основной и фоновый плеер) и картинка на Экране 2 не останавливаются и не пропадают при смене профиля.
+- Отдельное избранное для картинок (`♥`): закреплённые изображения хранятся постоянно и доступны сразу во всех профилях; списки медиа и заставки каждого профиля остаются независимыми и обратно совместимыми.
+
+**English:**
+- Fixed PPTX / PDF slide aspect ratio (`WithAspectRatio: true` + proportional PowerPoint COM export height, automatic rebuild of old squashed slide caches).
+- Added audio-only (MP3) mode for video tracks: toggle directly via the `VID`/`MP3` badge in the playlist row or in Track Settings.
+- Seamless profile switching: main audio, background music, and Screen 2 display keep running uninterrupted when switching profiles.
+- Separate shared image favorites (`♥`): pinned images are kept permanently and visible across all profiles while per-profile stage media and splashes stay independent and backward-compatible.
+
+### v3.2.0
+**Русский:**
+- Убрано ограничение в 4 профиля: кнопка `+` в шапке, прокрутка вкладок (`‹`/`›` и колесо мыши), двойной клик для переименования, ПКМ-меню (переименовать / экспорт `.smpack` / удалить), горячие клавиши `Ctrl+1..9`, список профилей в Настройках с выбором импорта (новый или замена).
+- Добавлена кнопка «поставить наверх» (`⤒`) в каждой строке плейлиста.
+- Одиночный клик выделяет трек, а кнопка «Дальше» (`⏭` / `→`) и `AutoPlay` переключают на него.
+- Чистое обновление в установщике: удаление устаревших файлов программы на шаге `ssInstall` с сохранением проектов, профилей, избранного и кэша.
+
+**English:**
+- Removed the 4-profile limit: `+` button in titlebar, scrollable tabs (`‹`/`›` and mouse wheel), double-click rename, right-click menu (rename / export `.smpack` / delete), `Ctrl+1..9` hotkeys, and full profile manager in Settings with import-as-new or overwrite choice.
+- Added move-to-top (`⤒`) button on every playlist row.
+- Single-click selects a track and Next (`⏭` / `→`) / `AutoPlay` switches directly to it.
+- Clean installer upgrade: removes stale old program files during `ssInstall` while preserving projects, profiles, favorites, and cache.
 
 ### v3.1.0
 **Русский:**

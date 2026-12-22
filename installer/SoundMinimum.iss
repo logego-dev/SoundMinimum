@@ -3,7 +3,7 @@
 #endif
 
 #define MyAppName "Sound Minimum"
-#define MyAppVersion "3.1.0"
+#define MyAppVersion "3.2.1"
 #define MyAppPublisher "logego-dev"
 #define MyAppURL "https://github.com/logego-dev/SoundMinimum"
 #define MyAppExeName "SoundMinimum.exe"
@@ -11,15 +11,15 @@
 
 #if Mode == "standalone"
   #define SourceDir "..\publish\standalone"
-  #define OutBaseName "SoundMinimum-v3.1.0-win-x64-setup-standalone"
+  #define OutBaseName "SoundMinimum-v3.2.1-win-x64-setup-standalone"
   #define ModeTag "Standalone"
 #elif Mode == "standard"
   #define SourceDir "..\publish\portable"
-  #define OutBaseName "SoundMinimum-v3.1.0-win-x64-setup-standard"
+  #define OutBaseName "SoundMinimum-v3.2.1-win-x64-setup-standard"
   #define ModeTag "Standard"
 #elif Mode == "auto"
   #define SourceDir "..\publish\portable"
-  #define OutBaseName "SoundMinimum-v3.1.0-win-x64-setup-auto"
+  #define OutBaseName "SoundMinimum-v3.2.1-win-x64-setup-auto"
   #define ModeTag "Auto"
 #else
   #error "Unknown Mode. Use standalone, standard, or auto."
@@ -62,8 +62,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 russian.InstallingDotNet=Установка .NET 8 Desktop Runtime (x64)...
 english.InstallingDotNet=Installing .NET 8 Desktop Runtime (x64)...
-russian.UpgradeNotice=Обнаружена установленная версия Sound Minimum.%nПрограмма будет обновлена до версии 3.1.0 в ту же папку.%n%nВсе ваши профили, настройки, избранное и локальный кэш будут сохранены.
-english.UpgradeNotice=An existing installation of Sound Minimum was detected.%nThe application will be upgraded to v3.1.0 in the same folder.%n%nAll your profiles, settings, favorites, and local media cache will be preserved.
+russian.UpgradeNotice=Обнаружена установленная версия Sound Minimum.%nСтарые файлы программы будут аккуратно удалены и заменены на версию 3.2.1.%n%nВсе ваши проекты, профили, настройки, избранное и локальный кэш будут сохранены.
+english.UpgradeNotice=An existing installation of Sound Minimum was detected.%nOld program files will be cleanly removed and replaced with v3.2.1.%n%nAll your projects, profiles, settings, favorites, and local media cache will be preserved.
 russian.DotNetMissingWarning=На этом ПК не обнаружен .NET 8 Desktop Runtime (x64), необходимый для обычной версии.%n%nРекомендуется использовать установщик Auto (включает .NET 8) или Standalone (всё включено).%n%nПродолжить установку всё равно?
 english.DotNetMissingWarning=.NET 8 Desktop Runtime (x64) was not detected on this PC and is required for the Standard edition.%n%nWe recommend using the Auto installer (bundles .NET 8) or Standalone (all-in-one).%n%nContinue installation anyway?
 
@@ -190,11 +190,69 @@ begin
 #endif
 end;
 
+function IsPreservedDir(Name: String): Boolean;
+var
+  Lower: String;
+begin
+  Lower := LowerCase(Name);
+  Result := (Lower = '.') or (Lower = '..') or
+            (Lower = 'cache') or (Lower = 'projects') or (Lower = 'backups');
+end;
+
+function IsPreservedFile(Name: String): Boolean;
+var
+  Lower, Ext: String;
+begin
+  Lower := LowerCase(Name);
+  Ext := LowerCase(ExtractFileExt(Name));
+  Result := (Lower = 'master.json') or
+            (Lower = 'favorites.json') or
+            (Copy(Lower, 1, 5) = 'unins') or
+            (Ext = '.smproj') or
+            (Ext = '.smpack') or
+            (Ext = '.smproject');
+end;
+
+procedure CleanOldAppFiles(AppDir: String);
+var
+  FindRec: TFindRec;
+  BaseDir, FullPath: String;
+begin
+  if not DirExists(AppDir) then Exit;
+  BaseDir := AddBackslash(AppDir);
+  if (not UpgradeDetected) and (not FileExists(BaseDir + '{#MyAppExeName}')) then Exit;
+
+  if FindFirst(BaseDir + '*', FindRec) then
+  begin
+    try
+      repeat
+        FullPath := BaseDir + FindRec.Name;
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+        begin
+          if not IsPreservedDir(FindRec.Name) then
+            DelTree(FullPath, True, True, True);
+        end
+        else
+        begin
+          if not IsPreservedFile(FindRec.Name) then
+            DeleteFile(FullPath);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   MasterJsonPath: String;
 begin
-  if CurStep = ssPostInstall then
+  if CurStep = ssInstall then
+  begin
+    CleanOldAppFiles(ExpandConstant('{app}'));
+  end
+  else if CurStep = ssPostInstall then
   begin
     MasterJsonPath := ExpandConstant('{app}\master.json');
     if (not FileExists(MasterJsonPath)) and (ActiveLanguage() = 'english') then

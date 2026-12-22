@@ -15,8 +15,12 @@ public class PlaylistItem
     public double FadeDuration { get; set; } = 2.0;
     public double TrimStartSeconds { get; set; } = 0.0;
     public double? TrimEndSeconds { get; set; } = null;
+    public bool AudioOnly { get; set; } = false;
 
     public bool HasTrim => TrimStartSeconds > 0.01 || TrimEndSeconds.HasValue;
+
+    [Newtonsoft.Json.JsonIgnore]
+    public bool PlayAsVideo => IsVideo && !AudioOnly;
 
     public bool IsVideo
     {

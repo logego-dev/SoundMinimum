@@ -144,13 +144,19 @@ public class PresentationService : IDisposable
 
             Directory.CreateDirectory(slideDir);
 
-            // Check persistent slide cache first
+            // Check persistent slide cache first (require v2 aspect-ratio marker so old squashed caches auto-rebuild)
+            var cacheMarker = Path.Combine(slideDir, ".render_v2");
             var existingSlides = CollectSlideImages(slideDir);
-            if (existingSlides.Count > 0)
+            if (existingSlides.Count > 0 && File.Exists(cacheMarker))
             {
                 _slidePaths.AddRange(existingSlides);
                 OnPresentationLoaded?.Invoke();
                 return true;
+            }
+            if (existingSlides.Count > 0 && !File.Exists(cacheMarker))
+            {
+                foreach (var old in existingSlides)
+                    try { File.Delete(old); } catch { }
             }
 
             bool rendered = await Task.Run(() =>
@@ -204,7 +210,11 @@ public class PresentationService : IDisposable
             var slides = CollectSlideImages(slideDir);
             _slidePaths.AddRange(slides);
 
-            if (!rendered || _slidePaths.Count == 0)
+            if (rendered && _slidePaths.Count > 0)
+            {
+                try { File.WriteAllText(cacheMarker, "v2"); } catch { }
+            }
+            else if (!rendered || _slidePaths.Count == 0)
             {
                 LastError = Loc.Get("Stage_SlidesFailed");
             }
@@ -241,7 +251,7 @@ public class PresentationService : IDisposable
             int pageCount = Conversion.GetPageCount(pdfBytes);
             if (pageCount <= 0) return false;
 
-            var options = new RenderOptions(Dpi: 150, Width: 1920, WithAnnotations: true, WithFormFill: true);
+            var options = new RenderOptions(Dpi: 150, Width: 1920, Height: null, WithAnnotations: true, WithFormFill: true, WithAspectRatio: true);
 
             for (int page = 0; page < pageCount; page++)
             {
@@ -273,7 +283,17 @@ public class PresentationService : IDisposable
             if (ppt == null) return false;
 
             pres = ppt.Presentations.Open(filePath, 1, 0, 0);
-            pres.Export(outputDir, "PNG", 1920, 1080);
+            int exportW = 1920;
+            int exportH = 1080;
+            try
+            {
+                double sw = Convert.ToDouble(pres.PageSetup.SlideWidth);
+                double sh = Convert.ToDouble(pres.PageSetup.SlideHeight);
+                if (sw > 0 && sh > 0)
+                    exportH = Math.Clamp((int)Math.Round(exportW * (sh / sw)), 200, 4000);
+            }
+            catch { }
+            pres.Export(outputDir, "PNG", exportW, exportH);
             return true;
         }
         catch

@@ -29,7 +29,9 @@ public class SettingsForm : Form
     private readonly NumericUpDown _softStopMsNum;
     private readonly CheckBox _confirmExitCheck;
     private readonly Label _cacheStatsLbl;
-    private readonly TextBox[] _profileBoxes = new TextBox[4];
+    private readonly ListBox _profileList;
+    private readonly TextBox _profileNameBox;
+    private readonly Button _btnDelProfile;
 
     private readonly double[] _scales = { 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.5, 1.75, 2.0 };
 
@@ -50,7 +52,7 @@ public class SettingsForm : Form
 
         EnsureProfiles();
 
-        Text = Loc.Get("Settings_Title") + " — Sound Minimum v3.1";
+        Text = Loc.Get("Settings_Title") + " — Sound Minimum v3.2.1";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -58,7 +60,7 @@ public class SettingsForm : Form
         BackColor = DarkTheme.BgPanel;
         ForeColor = DarkTheme.FgText;
         Font = DarkTheme.FontNormal;
-        ClientSize = new Size(560, 720);
+        ClientSize = new Size(560, 760);
 
         var scroll = new Panel
         {
@@ -74,7 +76,7 @@ public class SettingsForm : Form
 
         var titleLbl = new Label
         {
-            Text = "⚙ " + Loc.Get("Settings_Title") + " (v3.1.0)",
+            Text = "⚙ " + Loc.Get("Settings_Title") + " (v3.2.1)",
             Font = DarkTheme.FontTitle,
             ForeColor = DarkTheme.FgAccent,
             Location = new Point(pad, y),
@@ -193,7 +195,7 @@ public class SettingsForm : Form
         scroll.Controls.Add(_tooltipLangCombo);
         y += 34;
 
-        // 2. Profiles + Pack Export/Import
+        // 2. Profiles (Unlimited) + Pack Export/Import
         scroll.Controls.Add(new Label
         {
             Text = Loc.Get("Settings_Profiles"),
@@ -204,43 +206,63 @@ public class SettingsForm : Form
         });
         y += 22;
 
-        int profColW = 248;
-        for (int i = 0; i < 4; i++)
+        _profileList = new ListBox
         {
-            var pEntry = _master.Settings.Profiles[i];
-            int col = i % 2;
-            int row = i / 2;
-            int px = pad + col * (profColW + 16);
-            int py = y + row * 28;
+            Location = new Point(pad, y),
+            Size = new Size(256, 86),
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText,
+            BorderStyle = BorderStyle.FixedSingle,
+            IntegralHeight = false
+        };
+        scroll.Controls.Add(_profileList);
 
-            scroll.Controls.Add(new Label
+        _profileNameBox = new TextBox
+        {
+            Location = new Point(pad + 266, y),
+            Width = 246,
+            BackColor = DarkTheme.BgInput,
+            ForeColor = DarkTheme.FgText,
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        scroll.Controls.Add(_profileNameBox);
+
+        var btnAddProfile = MakeBtn("+ " + Loc.Get("Profile_Create"), pad + 266, y + 30, 120, 26);
+        btnAddProfile.Click += (_, _) => CreateProfileInSettings();
+        scroll.Controls.Add(btnAddProfile);
+
+        var btnRenameProfile = MakeBtn(Loc.Get("Profile_Rename"), pad + 392, y + 30, 120, 26);
+        btnRenameProfile.Click += (_, _) => ApplySelectedProfileName();
+        scroll.Controls.Add(btnRenameProfile);
+
+        _btnDelProfile = MakeBtn(Loc.Get("Profile_Delete"), pad + 266, y + 60, 246, 26);
+        _btnDelProfile.ForeColor = DarkTheme.FgRed;
+        _btnDelProfile.Click += (_, _) => DeleteSelectedProfileInSettings();
+        scroll.Controls.Add(_btnDelProfile);
+
+        _profileList.SelectedIndexChanged += (_, _) =>
+        {
+            int idx = _profileList.SelectedIndex;
+            if (idx >= 0 && idx < _master.Settings.Profiles.Count)
+                _profileNameBox.Text = _master.Settings.Profiles[idx].Name;
+        };
+        _profileNameBox.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
             {
-                Text = $"#{i + 1}:",
-                Location = new Point(px, py + 3),
-                Width = 24,
-                ForeColor = pEntry.Id == _master.Settings.ActiveProfileId ? DarkTheme.FgAccent : DarkTheme.FgDim
-            });
+                ApplySelectedProfileName();
+                e.SuppressKeyPress = true;
+            }
+        };
+        RefreshProfileList(_master.Settings.ActiveProfileId);
+        y += 94;
 
-            var pBox = new TextBox
-            {
-                Location = new Point(px + 26, py),
-                Width = profColW - 26,
-                BackColor = DarkTheme.BgInput,
-                ForeColor = DarkTheme.FgText,
-                BorderStyle = BorderStyle.FixedSingle,
-                Text = pEntry.Name
-            };
-            _profileBoxes[i] = pBox;
-            scroll.Controls.Add(pBox);
-        }
-        y += 60;
-
-        var btnExportPack = MakeBtn(Loc.Get("Settings_ExportPack"), pad, y, 248, 26);
-        btnExportPack.Click += (_, _) => ExportActiveProfile();
+        var btnExportPack = MakeBtn(Loc.Get("Settings_ExportPack"), pad, y, 256, 26);
+        btnExportPack.Click += (_, _) => ExportSelectedProfile();
         scroll.Controls.Add(btnExportPack);
 
-        var btnImportPack = MakeBtn(Loc.Get("Settings_ImportPack"), pad + 262, y, 250, 26);
-        btnImportPack.Click += (_, _) => ImportIntoActiveProfile();
+        var btnImportPack = MakeBtn(Loc.Get("Settings_ImportPack"), pad + 266, y, 246, 26);
+        btnImportPack.Click += (_, _) => ImportProfilePack();
         scroll.Controls.Add(btnImportPack);
         y += 36;
 
@@ -478,11 +500,7 @@ public class SettingsForm : Form
         btnSave.FlatAppearance.BorderColor = Color.FromArgb(50, 180, 100);
         btnSave.Click += (_, _) =>
         {
-            for (int i = 0; i < 4; i++)
-            {
-                if (!string.IsNullOrWhiteSpace(_profileBoxes[i].Text))
-                    _master.Settings.Profiles[i].Name = _profileBoxes[i].Text.Trim();
-            }
+            ApplySelectedProfileName();
 
             string newLang = _langCombo.SelectedIndex == 1 ? "en" : "ru";
             string newTipLang = _tooltipLangCombo.SelectedIndex switch
@@ -573,21 +591,97 @@ public class SettingsForm : Form
             MediaCacheService.FormatBytes(st.MediaBytes));
     }
 
-    private void ExportActiveProfile()
+    private void RefreshProfileList(int selectProfileId = -1)
     {
-        var active = _master.Settings.Profiles.FirstOrDefault(p => p.Id == _master.Settings.ActiveProfileId);
-        if (active == null) return;
+        EnsureProfiles();
+        _profileList.Items.Clear();
+        int selIdx = 0;
+        for (int i = 0; i < _master.Settings.Profiles.Count; i++)
+        {
+            var p = _master.Settings.Profiles[i];
+            string mark = p.Id == _master.Settings.ActiveProfileId ? " ★" : "";
+            _profileList.Items.Add($"#{i + 1}  {p.Name}{mark}");
+            if (p.Id == selectProfileId) selIdx = i;
+        }
+        if (_profileList.Items.Count > 0)
+            _profileList.SelectedIndex = Math.Clamp(selIdx, 0, _profileList.Items.Count - 1);
+        _btnDelProfile.Enabled = _master.Settings.Profiles.Count > 1;
+    }
+
+    private void ApplySelectedProfileName()
+    {
+        int idx = _profileList.SelectedIndex;
+        if (idx < 0 || idx >= _master.Settings.Profiles.Count) return;
+        var trimmed = _profileNameBox.Text.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return;
+        if (_master.Settings.Profiles[idx].Name != trimmed)
+        {
+            _master.Settings.Profiles[idx].Name = trimmed;
+            _master.Save();
+            RefreshProfileList(_master.Settings.Profiles[idx].Id);
+            _onProfileImported?.Invoke();
+        }
+    }
+
+    private void CreateProfileInSettings()
+    {
+        EnsureProfiles();
+        int nextId = _master.Settings.Profiles.Count > 0 ? _master.Settings.Profiles.Max(p => p.Id) + 1 : 1;
+        string name = Loc.Get("Profile_NewName", _master.Settings.Profiles.Count + 1);
+        var entry = new ProfileEntry { Id = nextId, Name = name };
+        _master.Settings.Profiles.Add(entry);
+        _master.Save();
+        RefreshProfileList(nextId);
+        _profileNameBox.Focus();
+        _profileNameBox.SelectAll();
+        _onProfileImported?.Invoke();
+    }
+
+    private void DeleteSelectedProfileInSettings()
+    {
+        EnsureProfiles();
+        if (_master.Settings.Profiles.Count <= 1)
+        {
+            MessageBox.Show(Loc.Get("Profile_CannotDeleteLast"), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        int idx = _profileList.SelectedIndex;
+        if (idx < 0 || idx >= _master.Settings.Profiles.Count) return;
+
+        var target = _master.Settings.Profiles[idx];
+        if (MessageBox.Show(Loc.Get("Profile_DeleteConfirm", target.Name), Loc.Get("Settings_Title"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+
+        bool wasActive = target.Id == _master.Settings.ActiveProfileId;
+        _master.Settings.Profiles.RemoveAt(idx);
+        if (wasActive)
+        {
+            int nextIdx = Math.Clamp(idx, 0, _master.Settings.Profiles.Count - 1);
+            _master.Settings.ActiveProfileId = _master.Settings.Profiles[nextIdx].Id;
+        }
+        _master.Save();
+        RefreshProfileList(_master.Settings.ActiveProfileId);
+        _onProfileImported?.Invoke();
+    }
+
+    private void ExportSelectedProfile()
+    {
+        int idx = _profileList.SelectedIndex;
+        var selected = (idx >= 0 && idx < _master.Settings.Profiles.Count)
+            ? _master.Settings.Profiles[idx]
+            : _master.Settings.Profiles.FirstOrDefault(p => p.Id == _master.Settings.ActiveProfileId);
+        if (selected == null) return;
 
         using var sfd = new SaveFileDialog
         {
             Filter = "Sound Minimum Profile Pack|*.smpack",
-            FileName = $"{active.Name}.smpack"
+            FileName = $"{selected.Name}.smpack"
         };
         if (sfd.ShowDialog(this) == DialogResult.OK)
         {
             try
             {
-                ProfilePackageService.ExportProfile(active, _cache, sfd.FileName);
+                ProfilePackageService.ExportProfile(selected, _cache, sfd.FileName);
                 MessageBox.Show(Loc.Get("Settings_PackExported", sfd.FileName), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -597,7 +691,7 @@ public class SettingsForm : Form
         }
     }
 
-    private void ImportIntoActiveProfile()
+    private void ImportProfilePack()
     {
         using var ofd = new OpenFileDialog
         {
@@ -608,17 +702,44 @@ public class SettingsForm : Form
         try
         {
             var imported = ProfilePackageService.ImportProfile(ofd.FileName, _cache);
-            int targetId = _master.Settings.ActiveProfileId;
-            int idx = _master.Settings.Profiles.FindIndex(p => p.Id == targetId);
-            if (idx >= 0)
+            var choice = MessageBox.Show(
+                Loc.Get("Settings_ImportModePrompt", imported.Name),
+                Loc.Get("Settings_Title"),
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Question);
+
+            if (choice == DialogResult.Cancel) return;
+
+            if (choice == DialogResult.Yes)
             {
-                imported.Id = targetId;
-                _master.Settings.Profiles[idx] = imported;
-                _profileBoxes[idx].Text = imported.Name;
+                int nextId = _master.Settings.Profiles.Count > 0 ? _master.Settings.Profiles.Max(p => p.Id) + 1 : 1;
+                imported.Id = nextId;
+                if (string.IsNullOrWhiteSpace(imported.Name))
+                    imported.Name = Loc.Get("Profile_NewName", _master.Settings.Profiles.Count + 1);
+                _master.Settings.Profiles.Add(imported);
+                _master.Settings.ActiveProfileId = nextId;
                 _master.Save();
+                RefreshProfileList(nextId);
                 _onProfileImported?.Invoke();
                 RefreshCacheStats();
-                MessageBox.Show(Loc.Get("Settings_PackImported", targetId), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(Loc.Get("Settings_PackImportedNew", imported.Name), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                int idx = _profileList.SelectedIndex;
+                if (idx < 0 || idx >= _master.Settings.Profiles.Count)
+                    idx = _master.Settings.Profiles.FindIndex(p => p.Id == _master.Settings.ActiveProfileId);
+                if (idx >= 0)
+                {
+                    int targetId = _master.Settings.Profiles[idx].Id;
+                    imported.Id = targetId;
+                    _master.Settings.Profiles[idx] = imported;
+                    _master.Save();
+                    RefreshProfileList(targetId);
+                    _onProfileImported?.Invoke();
+                    RefreshCacheStats();
+                    MessageBox.Show(Loc.Get("Settings_PackImported", idx + 1), Loc.Get("Settings_Title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
         }
         catch (Exception ex)
@@ -641,10 +762,9 @@ public class SettingsForm : Form
             _master.Settings.ActiveProfileId = 1;
             _master.Save();
         }
-        while (_master.Settings.Profiles.Count < 4)
+        if (!_master.Settings.Profiles.Any(p => p.Id == _master.Settings.ActiveProfileId))
         {
-            int id = _master.Settings.Profiles.Count + 1;
-            _master.Settings.Profiles.Add(new ProfileEntry { Id = id, Name = Loc.Get($"Profile_{id}") });
+            _master.Settings.ActiveProfileId = _master.Settings.Profiles[0].Id;
         }
     }
 }

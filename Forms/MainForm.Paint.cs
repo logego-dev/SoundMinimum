@@ -33,16 +33,16 @@ public partial class MainForm
         g.FillRectangle(bg, TitleRect);
 
         var (setR, minR, maxR, closeR, _) = GetTitleButtonRects();
-        var tabs = GetProfileTabRects();
+        var (tabs, prevR, nextR, addR, totalProfileArea) = GetProfileBarLayout();
         int titleX = DarkTheme.S(12);
-        int maxTitleW = tabs.Length > 0 ? tabs[0].Left - titleX - DarkTheme.S(10) : setR.Left - titleX - DarkTheme.S(10);
+        int maxTitleW = !totalProfileArea.IsEmpty ? totalProfileArea.Left - titleX - DarkTheme.S(10) : setR.Left - titleX - DarkTheme.S(10);
 
         using var accent = new SolidBrush(DarkTheme.FgAccent);
         using var sfTitle = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
         g.DrawString(_appTitle, DarkTheme.FontTitle, accent, new RectangleF(titleX, 0, Math.Max(60, maxTitleW), TitleRect.Height), sfTitle);
 
         EnsureProfiles();
-        if (tabs.Length == 4)
+        if (tabs.Count > 0)
         {
             using var activeBg = new SolidBrush(Color.FromArgb(32, 90, 55));
             using var activePen = new Pen(Color.FromArgb(60, 205, 115), 1.5f);
@@ -50,12 +50,21 @@ public partial class MainForm
             using var normalPen = new Pen(DarkTheme.BorderColor);
             using var dimText = new SolidBrush(DarkTheme.FgDim);
             using var whiteText = new SolidBrush(Color.White);
-            using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+            using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
 
-            for (int i = 0; i < 4; i++)
+            if (!prevR.IsEmpty)
             {
-                var p = _master.Settings.Profiles[i];
-                var tabR = tabs[i];
+                bool canPrev = _profileTabOffset > 0;
+                using var pBg = new SolidBrush(canPrev && prevR.Contains(_hoverPos) ? DarkTheme.BgHover : DarkTheme.BgInput);
+                g.FillRoundedRect(pBg, prevR, 4);
+                g.DrawRoundedRect(normalPen, prevR, 4);
+                g.DrawString("‹", DarkTheme.FontBold, canPrev ? whiteText : dimText, prevR, sfCenter);
+            }
+
+            foreach (var (pIdx, tabR) in tabs)
+            {
+                if (pIdx < 0 || pIdx >= _master.Settings.Profiles.Count) continue;
+                var p = _master.Settings.Profiles[pIdx];
                 bool isActive = p.Id == _master.Settings.ActiveProfileId;
                 bool isHover = tabR.Contains(_hoverPos);
 
@@ -70,7 +79,26 @@ public partial class MainForm
                 }
                 g.DrawRoundedRect(isActive ? activePen : normalPen, tabR, 4);
 
-                g.DrawString($"#{i + 1} {p.Name}", isActive ? DarkTheme.FontBold : DarkTheme.FontSmall, isActive ? whiteText : dimText, tabR, sfCenter);
+                g.DrawString($"#{pIdx + 1} {p.Name}", isActive ? DarkTheme.FontBold : DarkTheme.FontSmall, isActive ? whiteText : dimText, tabR, sfCenter);
+            }
+
+            if (!nextR.IsEmpty)
+            {
+                bool canNext = _profileTabOffset + tabs.Count < _master.Settings.Profiles.Count;
+                using var nBg = new SolidBrush(canNext && nextR.Contains(_hoverPos) ? DarkTheme.BgHover : DarkTheme.BgInput);
+                g.FillRoundedRect(nBg, nextR, 4);
+                g.DrawRoundedRect(normalPen, nextR, 4);
+                g.DrawString("›", DarkTheme.FontBold, canNext ? whiteText : dimText, nextR, sfCenter);
+            }
+
+            if (!addR.IsEmpty)
+            {
+                bool addHover = addR.Contains(_hoverPos);
+                using var aBg = new SolidBrush(addHover ? DarkTheme.BgHover : DarkTheme.BgInput);
+                using var aPen = new Pen(addHover ? DarkTheme.FgAccent : DarkTheme.BorderColor);
+                g.FillRoundedRect(aBg, addR, 4);
+                g.DrawRoundedRect(aPen, addR, 4);
+                g.DrawString("+", DarkTheme.FontBold, accent, addR, sfCenter);
             }
         }
 
@@ -232,7 +260,8 @@ public partial class MainForm
             Loc.Get("Playlist_ColLoop"),
             Loc.Get("Playlist_ColXfd"),
             Loc.Get("Playlist_ColFade"),
-            Loc.Get("Playlist_ColFav")
+            Loc.Get("Playlist_ColFav"),
+            "⤒"
         };
         var cw = GetPlaylistColumnWidths(rect.Width);
         var x = rect.X + DarkTheme.Padding;
@@ -270,7 +299,12 @@ public partial class MainForm
             var isPlay = i == _playingIndex;
             var isSel = i == _playlist.CurrentIndex;
             if (isPlay) g.FillRoundedRect(playBg, row, 4);
-            else if (isSel) g.FillRoundedRect(selBg, row, 4);
+            else if (isSel)
+            {
+                g.FillRoundedRect(selBg, row, 4);
+                using var selPen = new Pen(DarkTheme.FgAccent, 1f);
+                g.DrawRoundedRect(selPen, row, 4);
+            }
 
             var cx = rect.X + DarkTheme.Padding;
             var t = _playlist.Tracks[i];
@@ -303,19 +337,20 @@ public partial class MainForm
 
             if (t.IsVideo)
             {
-                var vidR = new Rectangle(nameX, y + DarkTheme.S(7), DarkTheme.S(30), DarkTheme.S(18));
-                using var vBg = new SolidBrush(Color.FromArgb(25, 55, 95));
-                using var vPen = new Pen(Color.FromArgb(50, 120, 200));
-                using var vFg = new SolidBrush(Color.FromArgb(70, 190, 255));
+                var vidR = new Rectangle(nameX, y + DarkTheme.S(7), DarkTheme.S(34), DarkTheme.S(18));
+                bool isAudioOnly = t.AudioOnly;
+                using var vBg = new SolidBrush(isAudioOnly ? Color.FromArgb(20, 68, 52) : Color.FromArgb(25, 55, 95));
+                using var vPen = new Pen(isAudioOnly ? Color.FromArgb(50, 190, 130) : Color.FromArgb(50, 120, 200));
+                using var vFg = new SolidBrush(isAudioOnly ? Color.FromArgb(80, 230, 165) : Color.FromArgb(70, 190, 255));
                 g.FillRoundedRect(vBg, vidR, 3);
                 g.DrawRoundedRect(vPen, vidR, 3);
-                g.DrawString("VID", DarkTheme.FontSmall, vFg, vidR, sfCenter);
-                nameX += DarkTheme.S(34);
-                availW -= DarkTheme.S(34);
+                g.DrawString(isAudioOnly ? "MP3" : "VID", DarkTheme.FontSmall, vFg, vidR, sfCenter);
+                nameX += DarkTheme.S(38);
+                availW -= DarkTheme.S(38);
             }
 
             using var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-            var trackColor = isPlay ? accent : (t.IsVideo ? vidBrush : bright);
+            var trackColor = isPlay ? accent : (t.PlayAsVideo ? vidBrush : bright);
             g.DrawString(nm, DarkTheme.FontNormal, trackColor, new RectangleF(nameX, y, Math.Max(20, availW), RowHeight), sf);
             cx += cw[1];
 
@@ -344,6 +379,24 @@ public partial class MainForm
             // Favorite
             var fav = _favorites.IsFavorite(resolved);
             g.DrawString(fav ? "★" : "☆", DarkTheme.FontSmall, fav ? orange : dim, new RectangleF(cx, y, cw[7], RowHeight), sfCenter);
+            cx += cw[7];
+
+            // Move to top
+            var topR = new Rectangle(cx + 2, y + DarkTheme.S(4), cw[8] - 4, RowHeight - DarkTheme.S(10));
+            if (i > 0)
+            {
+                bool topHover = topR.Contains(_hoverPos);
+                if (topHover)
+                {
+                    using var hBg = new SolidBrush(DarkTheme.BgHover);
+                    g.FillRoundedRect(hBg, topR, 3);
+                }
+                g.DrawString("⤒", DarkTheme.FontSmall, topHover ? accent : bright, topR, sfCenter);
+            }
+            else
+            {
+                g.DrawString("·", DarkTheme.FontSmall, dim, topR, sfCenter);
+            }
 
             y += RowHeight;
         }
@@ -375,12 +428,13 @@ public partial class MainForm
         using var bg = new SolidBrush(DarkTheme.BgPanel);
         g.FillRoundedRect(bg, rect, DarkTheme.ButtonRadius);
 
-        if (_playingIndex >= 0 && _playingIndex < _playlist.Tracks.Count)
+        var activeTrack = ActivePlayingTrack;
+        if (activeTrack != null)
         {
-            var t = _playlist.Tracks[_playingIndex];
+            var t = activeTrack;
             var nm = string.IsNullOrEmpty(t.DisplayName) ? Path.GetFileName(t.FilePath) : t.DisplayName;
 
-            bool isVid = t.IsVideo && _stageDisplay.IsPriorityVideoActive;
+            bool isVid = t.PlayAsVideo && _stageDisplay.IsPriorityVideoActive;
             var icon = isVid
                 ? (_stageDisplay.IsPriorityVideoPaused ? "⏸ 🎬" : "▶ 🎬")
                 : (_audio.State == PlayerState.Playing ? "▶" :
@@ -437,8 +491,9 @@ public partial class MainForm
 
             string prevName = (_playingIndex > 0 && _playingIndex - 1 < _playlist.Count)
                 ? _playlist.Tracks[_playingIndex - 1].DisplayName : "—";
-            string nextName = (_playingIndex + 1 < _playlist.Count)
-                ? _playlist.Tracks[_playingIndex + 1].DisplayName
+            int nextIdx = GetNextPlayIndex();
+            string nextName = (nextIdx >= 0 && nextIdx < _playlist.Count)
+                ? _playlist.Tracks[nextIdx].DisplayName
                 : (_project.Current.AutoPlay && _playlist.Count > 1 ? _playlist.Tracks[0].DisplayName : "—");
 
             var halfW = (rect.Width - DarkTheme.S(24)) / 2;
@@ -664,7 +719,7 @@ public partial class MainForm
         else if (_stageDisplay.IsPriorityVideoActive)
         {
             using var cyan = new SolidBrush(Color.FromArgb(80, 210, 255));
-            var name = _playingIndex >= 0 && _playingIndex < _playlist.Count ? _playlist.Tracks[_playingIndex].DisplayName : "Видео";
+            var name = ActivePlayingTrack?.DisplayName ?? "Видео";
             g.DrawString($"🎬 {name}", DarkTheme.FontSmall, cyan, rect, sfCenter);
         }
         else
@@ -692,8 +747,9 @@ public partial class MainForm
 
     private void DrawUnifiedMediaList(Graphics g, Rectangle rect)
     {
+        var shared = _master.Settings.StageFavorites;
         var items = _master.Settings.Stage.MediaItems;
-        if (items.Count == 0)
+        if (items.Count == 0 && shared.Count == 0)
         {
             using var dim = new SolidBrush(DarkTheme.FgDim);
             g.DrawString(Loc.Get("Stage_DropMedia"), DarkTheme.FontNormal, dim, new RectangleF(rect.X + 8, rect.Y + 12, rect.Width - 16, 60));
@@ -702,14 +758,59 @@ public partial class MainForm
 
         int activeIdx = _master.Settings.Stage.ActiveMediaIndex;
         int y = rect.Y + 4 - _rightScrollOffset;
-        int rowH = DarkTheme.S(38);
 
         using var dimBrush = new SolidBrush(DarkTheme.FgDim);
         using var brightBrush = new SolidBrush(DarkTheme.FgBright);
         using var greenBrush = new SolidBrush(Color.FromArgb(60, 215, 110));
         using var goldBrush = new SolidBrush(Color.Gold);
+        using var heartBrush = new SolidBrush(Color.FromArgb(255, 110, 140));
         using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         using var sfEllipsis = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, LineAlignment = StringAlignment.Center };
+
+        if (shared.Count > 0)
+        {
+            g.DrawString(Loc.Get("Stage_SharedFavHeader"), DarkTheme.FontSmall, heartBrush, new RectangleF(rect.X + 2, y, rect.Width - 4, DarkTheme.S(18)));
+            y += DarkTheme.S(20);
+            int sRowH = DarkTheme.S(32);
+            var displayed = _stageDisplay.CurrentDisplayedImagePath;
+
+            for (int i = 0; i < shared.Count; i++)
+            {
+                if (y + sRowH >= rect.Y && y <= rect.Bottom)
+                {
+                    var fav = shared[i];
+                    var itemR = new Rectangle(rect.X, y, rect.Width, sRowH);
+                    var resolvedFav = _cache.ResolvePath(fav.FilePath);
+                    bool isShowing = !string.IsNullOrEmpty(displayed) && resolvedFav.Equals(displayed, StringComparison.OrdinalIgnoreCase) && !_stageDisplay.IsBlackout && _master.Settings.Stage.ScreenEnabled;
+
+                    using var sBg = new SolidBrush(isShowing ? Color.FromArgb(28, 48, 38) : Color.FromArgb(42, 32, 38));
+                    g.FillRoundedRect(sBg, itemR, 4);
+                    using var sPen = new Pen(isShowing ? Color.FromArgb(60, 200, 110) : Color.FromArgb(120, 65, 80), isShowing ? 1.5f : 1f);
+                    g.DrawRoundedRect(sPen, itemR, 4);
+
+                    var badgeR = new Rectangle(itemR.X + 6, y + DarkTheme.S(6), DarkTheme.S(38), DarkTheme.S(20));
+                    using (var bBg = new SolidBrush(Color.FromArgb(75, 30, 48))) g.FillRoundedRect(bBg, badgeR, 3);
+                    g.DrawString("♥", DarkTheme.FontSmall, heartBrush, badgeR, sfCenter);
+
+                    string fTitle = string.IsNullOrEmpty(fav.DisplayName) ? Path.GetFileName(fav.FilePath) : fav.DisplayName;
+                    g.DrawString(fTitle, DarkTheme.FontSmall, isShowing ? greenBrush : brightBrush, new RectangleF(itemR.X + DarkTheme.S(50), y, Math.Max(40, itemR.Width - DarkTheme.S(80)), sRowH), sfEllipsis);
+                    g.DrawString("♥", DarkTheme.FontNormal, heartBrush, itemR.Right - DarkTheme.S(22), y + DarkTheme.S(6));
+                }
+                y += sRowH + 4;
+            }
+
+            using var sepPen = new Pen(DarkTheme.BorderLight);
+            g.DrawLine(sepPen, rect.X + 4, y + 2, rect.Right - 4, y + 2);
+            y += DarkTheme.S(8);
+        }
+
+        int rowH = DarkTheme.S(38);
+        if (items.Count == 0)
+        {
+            using var dim = new SolidBrush(DarkTheme.FgDim);
+            g.DrawString(Loc.Get("Stage_DropMedia"), DarkTheme.FontSmall, dim, new RectangleF(rect.X + 8, y + 6, rect.Width - 16, 48));
+            return;
+        }
 
         for (int i = 0; i < items.Count; i++)
         {
@@ -745,7 +846,7 @@ public partial class MainForm
 
             int rightSpace = DarkTheme.S(26);
             if (item.Type == StageMediaType.Video) rightSpace += DarkTheme.S(86);
-            else if (item.Type == StageMediaType.Image) rightSpace += DarkTheme.S(26);
+            else if (item.Type == StageMediaType.Image) rightSpace += DarkTheme.S(50);
 
             int titleW = Math.Max(40, itemR.Right - cx - rightSpace);
             string title = string.IsNullOrEmpty(item.DisplayName) ? Path.GetFileName(item.FilePath) : item.DisplayName;
@@ -773,6 +874,10 @@ public partial class MainForm
                 rx -= DarkTheme.S(24);
                 bool isDef = _cache.ResolvePath(item.FilePath).Equals(_cache.ResolvePath(_master.Settings.Stage.DefaultSlidePath), StringComparison.OrdinalIgnoreCase);
                 g.DrawString(isDef ? "★" : "☆", DarkTheme.FontNormal, isDef ? goldBrush : dimBrush, rx + 2, y + DarkTheme.S(9));
+
+                rx -= DarkTheme.S(24);
+                bool isFavImg = IsStageFavorite(item.FilePath);
+                g.DrawString(isFavImg ? "♥" : "♡", DarkTheme.FontNormal, isFavImg ? heartBrush : dimBrush, rx + 2, y + DarkTheme.S(9));
             }
 
             y += rowH + 4;
@@ -780,7 +885,7 @@ public partial class MainForm
 
         if (_isReorderingStage && _dragStageTarget >= 0)
         {
-            int lineY = rect.Y + 4 - _rightScrollOffset + _dragStageTarget * (rowH + 4);
+            int lineY = rect.Y + 4 - _rightScrollOffset + GetSharedStageSectionHeight() + _dragStageTarget * (rowH + 4);
             using var linePen = new Pen(DarkTheme.FgAccent, 2f);
             g.DrawLine(linePen, rect.X, lineY, rect.Right, lineY);
         }
